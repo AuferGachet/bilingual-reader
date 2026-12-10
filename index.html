@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#f4f3ed" />
+    <title>对页 · 双语阅读</title>
+  </head>
+  <body>
+    <header>
+      <a class="brand" href="./"
+        ><span class="brand-icon">对</span>对页
+        <small>PARALLEL READER</small></a
+      ><button id="settings">翻译设置</button>
+    </header>
+    <section class="intro">
+      <div>
+        <div class="eyebrow">READ BEYOND LANGUAGE</div>
+        <h1>读原文，也读懂。</h1>
+        <p>英文与中文，并肩而读。选中一段，让理解跟上目光。</p>
+      </div>
+      <label class="upload"
+        >＋ 打开 PDF / Markdown<input
+          id="file"
+          type="file"
+          accept=".pdf,.md,.markdown,.txt"
+          hidden
+      /></label>
+    </section>
+    <main>
+      <nav class="toolbar">
+        <div class="doc-name">
+          <span class="doc-icon">▤</span>
+          <div>
+            <strong id="title">阅读，从好奇开始.md</strong
+            ><small id="meta">内置双语示例</small>
+          </div>
+        </div>
+        <div class="actions">
+          <label class="sync"
+            ><input id="sync" type="checkbox" checked />同步滚动</label
+          ><button id="pdf-example">PDF 示例</button
+          ><button id="export">导出双语</button
+          ><button id="translate" class="primary">翻译全文 ↗</button
+          ><button id="stop" hidden>停止</button>
+        </div>
+      </nav>
+      <div class="columns">
+        <section class="reader-column">
+          <div class="pane-label">
+            <span><b>EN</b> 英文原文</span><small>选中文字，联动中文</small>
+          </div>
+          <div
+            id="original"
+            class="pane"
+            tabindex="0"
+            aria-label="英文原文"
+          ></div>
+        </section>
+        <section class="reader-column">
+          <div class="pane-label">
+            <span><b>中</b> 中文译文</span
+            ><small id="progress">段落对齐 · 双向联动</small>
+          </div>
+          <div
+            id="translated"
+            class="pane"
+            tabindex="0"
+            aria-label="中文译文"
+          ></div>
+        </section>
+      </div>
+      <footer>
+        <span id="status" role="status" aria-live="polite"
+          >试试选中左侧的一段文字。</span
+        ><span>PDF · MARKDOWN</span>
+      </footer>
+    </main>
+    <dialog id="config">
+      <form method="dialog">
+        <button class="close" aria-label="关闭">×</button>
+        <div class="eyebrow">TRANSLATION</div>
+        <h2>让语言不再是距离。</h2>
+        <p id="provider-status"></p>
+        <p>
+          文档在浏览器内解析；只有点击翻译后，文字才会发送到配置的模型服务。API
+          密钥由服务器保存，不进入网页。
+        </p>
+        <label
+          >阅读器访问口令（如管理员已设置）<input
+            id="access"
+            type="password"
+            autocomplete="off"
+            placeholder="仅保存在当前标签页会话中" /></label
+        ><button id="save-settings" class="primary" value="save">
+          保存设置
+        </button>
+      </form>
+    </dialog>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

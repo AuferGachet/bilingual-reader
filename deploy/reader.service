@@ -1,0 +1,20 @@
+[Unit]
+Description=Bilingual Reader
+After=network.target
+[Service]
+Type=simple
+User=bilingual-reader
+Group=bilingual-reader
+WorkingDirectory=/opt/bilingual-reader
+ExecStart=/usr/bin/node /opt/bilingual-reader/server.mjs
+Environment=HOST=127.0.0.1
+Environment=PORT=3031
+EnvironmentFile=-/etc/bilingual-reader.env
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,25 @@
+{
+  "name": "bilingual-reader",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "vite build",
+    "start": "node --env-file-if-exists=.env server.mjs",
+    "test": "node --test",
+    "format": "prettier --write src server.mjs test index.html vite.config.js"
+  },
+  "dependencies": {
+    "dompurify": "^3.5.1",
+    "marked": "^18.4.1",
+    "pdfjs-dist": "^6.5.438"
+  },
+  "devDependencies": {
+    "prettier": "^3.10.2",
+    "vite": "^8.4.2"
+  }
+}
