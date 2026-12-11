@@ -6,3 +6,5 @@ dist/
 .private/
 *.log
 .DS_Store
+
+data/

@@ -1,0 +1,116 @@
+[
+  {
+    "id": "example-md",
+    "name": "阅读，从好奇开始.md",
+    "type": "md",
+    "file": "example.md",
+    "bytes": 1413,
+    "segments": [
+      {
+        "id": "s0",
+        "text": "# A little room for curiosity",
+        "literal": false,
+        "translation": "# 给好奇心留一点空间"
+      },
+      {
+        "id": "s1",
+        "text": "Reading in another language is an invitation to see familiar things from a new perspective. You do not need to understand every word to discover something meaningful.",
+        "literal": false,
+        "translation": "用另一种语言阅读，像是受邀换一个角度看待熟悉的事物。你不必理解每一个词，也能发现有意义的内容。"
+      },
+      {
+        "id": "s2",
+        "text": "## Read slowly. Notice more.",
+        "literal": false,
+        "translation": "## 读慢一些，看见更多。"
+      },
+      {
+        "id": "s3",
+        "text": "A good question can be more valuable than a quick answer. Pause at an interesting sentence, follow the thought, and give the idea a little room to grow.",
+        "literal": false,
+        "translation": "一个好问题，有时比匆忙的答案更有价值。在有趣的句子前停一停，顺着思路走下去，给想法一点生长的空间。"
+      },
+      {
+        "id": "s4",
+        "text": "> The purpose of reading is not simply to finish a page, but to begin a conversation with an idea.",
+        "literal": false,
+        "translation": "> 阅读的目的，不只是翻完一页，而是开始与一个想法对话。"
+      },
+      {
+        "id": "s5",
+        "text": "## Two languages, one thought",
+        "literal": false,
+        "translation": "## 两种语言，同一个想法"
+      },
+      {
+        "id": "s6",
+        "text": "Try selecting this paragraph on the left. The corresponding Chinese paragraph will light up on the right. Both sides follow the same thread, even when the words take up different amounts of space.",
+        "literal": false,
+        "translation": "试着选中左侧这一段文字，右侧对应的中文段落也会亮起。即使两种语言占据不同的篇幅，它们也会沿着同一条思路前进。"
+      },
+      {
+        "id": "s7",
+        "text": "## Make it your own",
+        "literal": false,
+        "translation": "## 开始你自己的阅读"
+      },
+      {
+        "id": "s8",
+        "text": "Open an English Markdown document or a PDF with selectable text. The original stays on the left, while its translation appears on the right, one passage at a time.",
+        "literal": false,
+        "translation": "打开一份英文 Markdown 文档或包含可选文字的 PDF。左侧保留原文，右侧逐段呈现译文。"
+      },
+      {
+        "id": "s9",
+        "text": "- Keep technical terms consistent.\n- Read the original when a nuance matters.\n- Let translation support your own understanding.",
+        "literal": false,
+        "translation": "- 保持术语一致。\n- 需要体会细微差别时，回到原文。\n- 让翻译帮助你形成自己的理解。"
+      },
+      {
+        "id": "s10",
+        "text": "## A note on attention",
+        "literal": false,
+        "translation": "## 关于专注"
+      },
+      {
+        "id": "s11",
+        "text": "When we read, we move between details and the larger picture. A single unfamiliar word might slow us down, but that pause can reveal a connection we would otherwise miss.",
+        "literal": false,
+        "translation": "阅读时，我们在细节与全局之间来回移动。一个陌生的词可能让我们放慢速度，但那一刻的停顿，也许会揭示原本错过的联系。"
+      },
+      {
+        "id": "s12",
+        "text": "There is no need to rush. Take the time to look back, compare the two passages, and decide what the author is really trying to say. Understanding grows through these small acts of attention.",
+        "literal": false,
+        "translation": "无需着急。花一点时间回看、对照两段文字，想一想作者真正要说的是什么。理解就在这些细微的专注中逐渐生长。"
+      }
+    ]
+  },
+  {
+    "id": "example-pdf",
+    "name": "跨越语言的阅读.pdf",
+    "type": "pdf",
+    "file": "example.pdf",
+    "bytes": 868,
+    "segments": [
+      {
+        "id": "p1s0",
+        "page": 1,
+        "text": "Reading across languages",
+        "translation": "跨越语言的阅读"
+      },
+      {
+        "id": "p1s1",
+        "page": 1,
+        "text": "A good question opens a new way of seeing. Take your time and follow the thought.",
+        "translation": "一个好问题，能开启一种新的观察方式。慢慢来，顺着思路继续。"
+      },
+      {
+        "id": "p1s2",
+        "page": 1,
+        "text": "Select this paragraph to find its Chinese counterpart.",
+        "translation": "选中这一段，就能找到它对应的中文译文。"
+      }
+    ]
+  }
+]

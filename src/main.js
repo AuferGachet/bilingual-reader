@@ -1,4 +1,5 @@
 import "./style.css";
+import { demo, demoZh } from "./examples.js";
 import { marked } from "marked";
 import DOMPurify from "dompurify";
 import * as pdfjs from "pdfjs-dist";
@@ -8,6 +9,14 @@ pdfjs.GlobalWorkerOptions.workerSrc = worker;
 const $ = (s) => document.querySelector(s),
   left = $("#original"),
   right = $("#translated");
+let user = null,
+  currentDoc = null,
+  notes = [],
+  quoteDraft = null,
+  editingNote = null,
+  editorAnchor = null,
+  libraryMode = "mine",
+  libraryDocs = [];
 let segments = [],
   pdf = null,
   controller = null,
@@ -62,6 +71,12 @@ function setBusy(value) {
   $("#stop").hidden = !value;
   $("#export").disabled = value;
   $("#pdf-example").disabled = value;
+  $("#library-open").disabled = value;
+  $("#account").disabled = value;
+  $("#show-notes").disabled = value;
+  $("#show-translation").disabled = value;
+  $("#quote-note").disabled = value;
+  $("#annotate").disabled = value;
 }
 function highlight(ids, reveal = false) {
   selected = ids;
@@ -95,6 +110,13 @@ left.addEventListener("mouseup", () => {
       if (range.intersectsNode(e)) ids.add(e.dataset.block);
     });
     highlight([...ids], true);
+    if (ids.size) {
+      quoteDraft = {
+        blockId: [...ids][0],
+        quote: selection.toString().slice(0, 6000),
+      };
+      $("#selection-hint").textContent = "已选中原文 · 可以写笔记或做批注";
+    }
   }
 });
 left.addEventListener("touchend", () =>
@@ -104,7 +126,11 @@ for (const pane of [left, right]) {
   pane.addEventListener("click", (e) => {
     if (!getSelection()?.isCollapsed) return;
     const target = e.target.closest("[data-block]");
-    if (target) highlight([target.dataset.block], pane === left);
+    if (target) {
+      highlight([target.dataset.block], pane === left);
+      const seg = segments.find((s) => s.id === target.dataset.block);
+      if (seg) quoteDraft = { blockId: seg.id, quote: seg.text.slice(0, 6000) };
+    }
   });
   for (const evt of ["wheel", "touchstart", "pointerdown", "keydown"])
     pane.addEventListener(
@@ -144,22 +170,6 @@ for (const pane of [left, right]) {
     { passive: true },
   );
 }
-const demo = `# A little room for curiosity\n\nReading in another language is an invitation to see familiar things from a new perspective. You do not need to understand every word to discover something meaningful.\n\n## Read slowly. Notice more.\n\nA good question can be more valuable than a quick answer. Pause at an interesting sentence, follow the thought, and give the idea a little room to grow.\n\n> The purpose of reading is not simply to finish a page, but to begin a conversation with an idea.\n\n## Two languages, one thought\n\nTry selecting this paragraph on the left. The corresponding Chinese paragraph will light up on the right. Both sides follow the same thread, even when the words take up different amounts of space.\n\n## Make it your own\n\nOpen an English Markdown document or a PDF with selectable text. The original stays on the left, while its translation appears on the right, one passage at a time.\n\n- Keep technical terms consistent.\n- Read the original when a nuance matters.\n- Let translation support your own understanding.\n\n## A note on attention\n\nWhen we read, we move between details and the larger picture. A single unfamiliar word might slow us down, but that pause can reveal a connection we would otherwise miss.\n\nThere is no need to rush. Take the time to look back, compare the two passages, and decide what the author is really trying to say. Understanding grows through these small acts of attention.`;
-const demoZh = [
-  "# 给好奇心留一点空间",
-  "用另一种语言阅读，像是受邀换一个角度看待熟悉的事物。你不必理解每一个词，也能发现有意义的内容。",
-  "## 读慢一些，看见更多。",
-  "一个好问题，有时比匆忙的答案更有价值。在有趣的句子前停一停，顺着思路走下去，给想法一点生长的空间。",
-  "> 阅读的目的，不只是翻完一页，而是开始与一个想法对话。",
-  "## 两种语言，同一个想法",
-  "试着选中左侧这一段文字，右侧对应的中文段落也会亮起。即使两种语言占据不同的篇幅，它们也会沿着同一条思路前进。",
-  "## 开始你自己的阅读",
-  "打开一份英文 Markdown 文档或包含可选文字的 PDF。左侧保留原文，右侧逐段呈现译文。",
-  "- 保持术语一致。\n- 需要体会细微差别时，回到原文。\n- 让翻译帮助你形成自己的理解。",
-  "## 关于专注",
-  "阅读时，我们在细节与全局之间来回移动。一个陌生的词可能让我们放慢速度，但那一刻的停顿，也许会揭示原本错过的联系。",
-  "无需着急。花一点时间回看、对照两段文字，想一想作者真正要说的是什么。理解就在这些细微的专注中逐渐生长。",
-];
 function showMarkdown(text, translations = []) {
   left.classList.remove("pdf");
   segments = markdownSegments(text);
@@ -173,42 +183,64 @@ function showMarkdown(text, translations = []) {
 showMarkdown(demo, demoZh);
 $("#file").addEventListener("change", async (e) => {
   const file = e.target.files[0];
+  e.target.value = "";
   if (!file || busy) return;
+  if (!requireLogin()) return;
+  if (!canLeave()) return;
   if (file.size > 30 * 1024 * 1024) {
-    status("文件过大，请选择 30 MB 以内的文件。");
-    e.target.value = "";
+    status("文件上限 30 MB");
     return;
   }
   setBusy(true);
-  status("正在读取文档…");
+  currentDoc = null;
+  notes = [];
+  quoteDraft = null;
+  closeEditor();
+  renderNotes();
   try {
-    if (pdf) {
-      await pdf.destroy();
-      pdf = null;
-    }
-    if (file.name.toLowerCase().endsWith(".pdf")) await openPDF(file);
-    else {
-      const text = await file.text();
-      if (text.length > 400000)
-        throw Error("Markdown 内容过长，请分章导入（最多 40 万字符）。");
-      showMarkdown(text);
-    }
-    $("#title").textContent = file.name;
-    $("#meta").textContent =
-      `${segments.length} 个段落 · ${file.name.toLowerCase().endsWith(".pdf") ? "PDF 原版排版" : "Markdown"} · 本地解析`;
+    await renderFile(file, file.name);
+    const content = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result.split(",")[1]);
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+    status("正在保存到你的文档库…");
+    const result = await api("/documents", {
+      method: "POST",
+      body: {
+        name: file.name,
+        content,
+        segments: segments.map(({ html, indices, translation, ...s }) => s),
+      },
+    });
+    currentDoc = result.document;
+    $("#meta").textContent = `我的文档 · ${segments.length} 段 · 已保存`;
     status(
       segments.length
-        ? "已打开。点击「翻译全文」生成中文译文。"
-        : "未检测到可选文字。这可能是扫描件，目前暂不支持 OCR。",
+        ? "文档已保存到个人库，重新登录后仍可继续阅读。"
+        : "文档已保存，但未检测到文字层；扫描件暂不支持 OCR。",
     );
-    $("#progress").textContent = "段落对齐 · 双向联动";
-  } catch (err) {
-    status("打开失败：" + err.message);
+  } catch (e) {
+    status("上传未完成：" + e.message + "；当前内容未保存，请重试。");
   } finally {
     setBusy(false);
-    e.target.value = "";
   }
 });
+async function renderFile(file, name) {
+  if (pdf) {
+    await pdf.destroy();
+    pdf = null;
+  }
+  if (name.toLowerCase().endsWith(".pdf")) await openPDF(file);
+  else {
+    const text = await file.text();
+    if (text.length > 400000) throw Error("Markdown 上限 40 万字符");
+    showMarkdown(text);
+  }
+  $("#title").textContent = name;
+  $("#progress").textContent = "段落对齐 · 双向联动";
+}
 async function openPDF(file) {
   const data = new Uint8Array(await file.arrayBuffer());
   pdf = await pdfjs.getDocument({ data, isEvalSupported: false }).promise;
@@ -240,7 +272,14 @@ async function openPDF(file) {
     canvas.style.height = viewport.height + "px";
     const layer = document.createElement("div");
     layer.className = "textLayer";
-    wrap.append(canvas, layer);
+    const inner = document.createElement("div");
+    inner.className = "pdf-inner";
+    inner.style.width = viewport.width + "px";
+    inner.style.height = viewport.height + "px";
+    inner.append(canvas, layer);
+    wrap.append(inner);
+    wrap.dataset.width = viewport.width;
+    wrap.dataset.height = viewport.height;
     left.append(wrap);
     await page.render({
       canvasContext: canvas.getContext("2d"),
@@ -265,32 +304,74 @@ async function openPDF(file) {
   left.scrollTop = right.scrollTop = 0;
 }
 async function readConfig() {
-  try {
-    const r = await fetch("./api/config");
-    if (!r.ok) throw Error();
-    config = await r.json();
-  } catch {
-    config = { configured: false, unreachable: true };
-  }
+  config = await api("/config");
   $("#provider-status").textContent = config.configured
-    ? `翻译服务已就绪 · ${config.model}`
-    : config.unreachable
-      ? "无法连接翻译后端，请启动服务器后重试。"
-      : "尚未配置翻译 API。请管理员在服务器配置服务地址、模型和密钥文件后启用。";
+    ? `已保存个人配置 · ${config.model}`
+    : "尚未配置个人模型。保存后可使用全文翻译。";
+  return config;
 }
-readConfig();
-$("#settings").onclick = () => {
-  readConfig();
-  $("#access").value = sessionStorage.getItem("reader-access") || "";
-  $("#config").showModal();
+$("#settings").onclick = async () => {
+  if (!requireLogin()) return;
+  try {
+    await readConfig();
+    $("#api-base").value = config.baseUrl || "";
+    $("#api-model").value = config.model || "";
+    $("#api-key").value = "";
+    $("#api-error").textContent = "";
+    $("#config").showModal();
+  } catch (e) {
+    status(e.message);
+  }
 };
-$("#save-settings").onclick = () =>
-  sessionStorage.setItem("reader-access", $("#access").value);
+$("#config-close").onclick = () => $("#config").close();
+$("#api-form").onsubmit = async (e) => {
+  e.preventDefault();
+  const button = e.submitter;
+  button.disabled = true;
+  try {
+    await api("/config", {
+      method: "POST",
+      body: {
+        baseUrl: $("#api-base").value,
+        model: $("#api-model").value,
+        apiKey: $("#api-key").value,
+      },
+    });
+    $("#api-key").value = "";
+    await readConfig();
+    $("#config").close();
+    status("个人 API 配置已加密保存。");
+  } catch (e) {
+    $("#api-error").textContent = e.message;
+  } finally {
+    button.disabled = false;
+  }
+};
+$("#clear-api").onclick = async () => {
+  try {
+    await api("/config", { method: "POST", body: { clear: true } });
+    $("#api-key").value = "";
+    $("#config").close();
+    status("个人 API 配置已清除。");
+  } catch (e) {
+    $("#api-error").textContent = e.message;
+  }
+};
 $("#stop").onclick = () => controller?.abort();
 $("#translate").onclick = async () => {
-  await readConfig();
+  if (!requireLogin()) return;
+  if (!currentDoc) {
+    status("请先将文档保存到个人库");
+    return;
+  }
+  try {
+    await readConfig();
+  } catch (e) {
+    status(e.message);
+    return;
+  }
   if (!config.configured) {
-    $("#config").showModal();
+    $("#settings").click();
     return;
   }
   if (!segments.length) return;
@@ -301,15 +382,17 @@ $("#translate").onclick = async () => {
     for (const s of segments) {
       if (s.translation) continue;
       status(`正在翻译第 ${++done} / ${segments.length} 段…`);
-      const response = await fetch("./api/translate", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-Reader-Token": sessionStorage.getItem("reader-access") || "",
+      const response = await fetch(
+        `./api/documents/${currentDoc.id}/translate`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ blockId: s.id }),
+          signal: controller.signal,
         },
-        body: JSON.stringify({ text: s.text }),
-        signal: controller.signal,
-      });
+      );
       const result = await response.json();
       if (!response.ok) throw Error(result.error || "翻译失败");
       s.translation = result.translation;
@@ -317,6 +400,7 @@ $("#translate").onclick = async () => {
       old.replaceWith(block(s, true));
       $("#progress").textContent = `${done} / ${segments.length} 段已完成`;
       highlight(selected);
+      applyAnnotations();
     }
     status("全文翻译完成。选中原文，即可对照对应中文。");
   } catch (e) {
@@ -343,37 +427,423 @@ $("#export").onclick = () => {
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
-window.addEventListener("beforeunload", (e) => {
-  if (
-    segments.some((s) => s.translation) &&
-    $("#meta").textContent !== "内置双语示例"
-  ) {
-    e.preventDefault();
-    e.returnValue = "";
-  }
-});
 
-$("#pdf-example").onclick = async () => {
+async function api(route, options = {}) {
+  const response = await fetch("./api" + route, {
+    ...options,
+    headers: { "Content-Type": "application/json", ...options.headers },
+    body: options.body === undefined ? undefined : JSON.stringify(options.body),
+  });
+  let value;
+  try {
+    value = await response.json();
+  } catch {
+    throw Error("服务器响应异常，请稍后重试");
+  }
+  if (!response.ok) {
+    if (response.status === 401) {
+      user = null;
+      updateAccount();
+    }
+    throw Error(value.error || "操作失败");
+  }
+  return value;
+}
+function updateAccount() {
+  $("#account").textContent = user
+    ? `${user.name || user.username} · 退出`
+    : "登录";
+}
+function requireLogin() {
+  if (user) return true;
+  $("#login-error").textContent = "";
+  $("#login").showModal();
+  return false;
+}
+$("#account").onclick = async () => {
+  if (!user) {
+    requireLogin();
+    return;
+  }
+  if (!canLeave()) return;
+  try {
+    await api("/logout", { method: "POST", body: {} });
+    user = null;
+    updateAccount();
+    notes = [];
+    closeEditor();
+    await loadDocument("example-md");
+    status("已退出共享账号；个人文档和笔记保留在服务器。");
+  } catch (e) {
+    status(e.message);
+  }
+};
+$("#login-close").onclick = () => $("#login").close();
+$("#login-form").onsubmit = async (e) => {
+  e.preventDefault();
+  e.submitter.disabled = true;
+  try {
+    await api("/login", {
+      method: "POST",
+      body: {
+        username: $("#username").value.trim(),
+        password: $("#password").value,
+      },
+    });
+    $("#password").value = "";
+    user = (await api("/session")).user;
+    updateAccount();
+    $("#login").close();
+    if (currentDoc) await loadDocument(currentDoc.id);
+    await showLibrary("mine");
+    status("已登录，个人文档库和笔记已同步。");
+  } catch (e) {
+    $("#login-error").textContent = e.message;
+  } finally {
+    e.submitter.disabled = false;
+  }
+};
+function canLeave() {
+  return (
+    !$("#note-body").value.trim() ||
+    confirm("当前笔记尚未保存，是否放弃草稿并继续？")
+  );
+}
+async function showLibrary(mode = "mine") {
+  libraryMode = mode;
+  $("#my-library").classList.toggle("active", mode === "mine");
+  $("#public-library").classList.toggle("active", mode === "public");
+  $("#library-info").textContent =
+    mode === "mine"
+      ? "仅自己可见 · 文档与笔记绑定保存 · 最多 100 份 / 300 MB"
+      : "所有人可阅读示例；登录后，示例上的笔记也仅自己可见。";
+  if (!$("#library").open) $("#library").showModal();
+  try {
+    libraryDocs =
+      mode === "mine"
+        ? user
+          ? (await api("/documents")).documents
+          : []
+        : (await api("/public")).documents;
+    drawLibrary();
+  } catch (e) {
+    $("#library-info").textContent = e.message;
+  }
+}
+function drawLibrary() {
+  const list = $("#document-list");
+  list.replaceChildren();
+  if (libraryMode === "mine" && !user) {
+    const p = document.createElement("p");
+    p.className = "login-note";
+    p.textContent = "登录现有大厅账号，即可拥有自己的文档库。";
+    const button = document.createElement("button");
+    button.textContent = "登录我的账号";
+    button.onclick = () => {
+      $("#library").close();
+      requireLogin();
+    };
+    list.append(p, button);
+    return;
+  }
+  const query = $("#library-search").value.trim().toLowerCase();
+  const docs = libraryDocs.filter((d) => d.name.toLowerCase().includes(query));
+  for (const d of docs) {
+    const button = document.createElement("button");
+    button.className = "document-card";
+    const badge = document.createElement("span");
+    badge.className = "file-badge";
+    badge.textContent =
+      d.type.toUpperCase() + " / " + (d.public ? "PUBLIC" : "PRIVATE");
+    const name = document.createElement("b");
+    name.textContent = d.name;
+    const info = document.createElement("small");
+    info.textContent = `${d.segmentCount || 0} 个段落 · ${Math.max(1, Math.round(d.bytes / 1024))} KB`;
+    button.append(badge, name, info);
+    button.onclick = async () => {
+      if (!canLeave()) return;
+      $("#library").close();
+      await loadDocument(d.id);
+    };
+    list.append(button);
+  }
+  if (!docs.length) {
+    const p = document.createElement("p");
+    p.className = "login-note";
+    p.textContent = query
+      ? "没有匹配的文档。"
+      : "文档库还是空的。关闭此窗口，点击「上传到我的文档库」开始。";
+    list.append(p);
+  }
+}
+$("#library-open").onclick = () => showLibrary("mine");
+$("#pdf-example").onclick = () => showLibrary("public");
+$("#my-library").onclick = () => showLibrary("mine");
+$("#public-library").onclick = () => showLibrary("public");
+$("#library-search").oninput = drawLibrary;
+$("#library-close").onclick = () => $("#library").close();
+async function loadDocument(id) {
   if (busy) return;
   setBusy(true);
+  status("正在打开文档与笔记…");
   try {
-    if (pdf) await pdf.destroy();
-    const response = await fetch("./example.pdf");
-    if (!response.ok) throw Error("示例加载失败");
-    await openPDF(await response.blob());
-    const translations = [
-      "跨越语言的阅读",
-      "一个好问题，能开启一种新的观察方式。慢慢来，顺着思路继续。",
-      "选中这一段，就能找到它对应的中文译文。",
-    ];
-    segments.forEach((s, i) => (s.translation = translations[i]));
+    const data = await api("/documents/" + id);
+    const response = await fetch(`./api/documents/${id}/file`);
+    if (!response.ok) throw Error("原文件无法读取");
+    currentDoc = null;
+    notes = [];
+    quoteDraft = null;
+    closeEditor();
+    renderNotes();
+    await renderFile(await response.blob(), data.document.name);
+    currentDoc = data.document;
+    if (user) localStorage.setItem("reader:last:" + user.id, currentDoc.id);
+    notes = data.notes;
+    const defaults = new Map(
+      data.document.segments.map((s) => [s.id, s.translation]),
+    );
+    for (const s of segments)
+      s.translation =
+        data.translations[s.id] ||
+        defaults.get(s.id) ||
+        (s.literal ? s.text : null);
     drawTranslations();
-    $("#title").textContent = "阅读示例.pdf";
-    $("#meta").textContent = "内置双语示例";
-    status("PDF 示例：原版排版与文字选择层，点击或选中原文以高亮中文。");
+    renderNotes();
+    applyAnnotations();
+    $("#meta").textContent =
+      `${currentDoc.public ? "公开示例 · 私人笔记" : "我的文档"} · ${segments.length} 段 · 已保存`;
+    status(
+      user
+        ? "选中原文写笔记；点击笔记引用即可回到原文。"
+        : "公开示例可直接阅读；登录后可保存自己的笔记。",
+    );
   } catch (e) {
     status(e.message);
   } finally {
     setBusy(false);
+    fitPDF();
+  }
+}
+function fitPDF() {
+  left.querySelectorAll(".pdf-page").forEach((w) => {
+    const width = Math.max(
+        120,
+        left.clientWidth - (innerWidth < 760 ? 10 : 36),
+      ),
+      scale = width / Number(w.dataset.width);
+    w.style.width = width + "px";
+    w.style.height = Number(w.dataset.height) * scale + "px";
+    w.querySelector(".pdf-inner").style.transform = `scale(${scale})`;
+  });
+}
+new ResizeObserver(() => {
+  if (pdf && !busy) fitPDF();
+}).observe(left);
+function updateColumns() {
+  const showNotes = $("#show-notes").checked;
+  $(".columns").classList.toggle("has-notes", showNotes);
+  $(".columns").classList.toggle(
+    "no-translation",
+    !$("#show-translation").checked,
+  );
+  $("#notes-column").hidden = !showNotes;
+  requestAnimationFrame(fitPDF);
+}
+$("#show-notes").onchange = updateColumns;
+$("#show-translation").onchange = updateColumns;
+$("#show-annotations").onchange = () => {
+  document.body.classList.toggle(
+    "hide-annotations",
+    !$("#show-annotations").checked,
+  );
+};
+function applyAnnotations() {
+  document
+    .querySelectorAll(".annotated")
+    .forEach((e) => e.classList.remove("annotated"));
+  for (const n of notes.filter((n) => n.kind === "annotation"))
+    for (const pane of [left, right])
+      pane
+        .querySelectorAll(`[data-block="${n.blockId}"]`)
+        .forEach((e) => e.classList.add("annotated"));
+}
+function jumpTo(n) {
+  const el = left.querySelector(`[data-block="${n.blockId}"]`);
+  if (!el) {
+    status("此引用无法定位，请重新打开文档");
+    return;
+  }
+  activePane = left;
+  left.scrollTop +=
+    el.getBoundingClientRect().top - left.getBoundingClientRect().top - 30;
+  highlight([n.blockId], true);
+  status("已定位到引用原文：" + n.quote.slice(0, 60));
+}
+function closeEditor() {
+  $("#note-form").hidden = true;
+  $("#note-body").value = "";
+  editingNote = null;
+}
+function editNote(n) {
+  editingNote = n;
+  quoteDraft = { blockId: n.blockId, quote: n.quote };
+  editorAnchor = { ...quoteDraft };
+  $("#note-type").textContent =
+    n.kind === "annotation" ? "编辑批注" : "编辑笔记";
+  $("#quote-preview").textContent = n.quote;
+  $("#note-body").value = n.body;
+  $("#note-form").hidden = false;
+  $("#show-notes").checked = true;
+  updateColumns();
+  $("#note-body").focus();
+}
+$("#quote-note").onclick = () => {
+  if (!requireLogin()) return;
+  if (!currentDoc) {
+    status("请先保存或打开文档库中的文档");
+    return;
+  }
+  if (!quoteDraft) {
+    status("请先在原文中选中文字，或点击一个段落");
+    return;
+  }
+  editingNote = null;
+  editorAnchor = { ...quoteDraft };
+  $("#note-type").textContent = "引用原文 · 写下感悟";
+  $("#quote-preview").textContent = quoteDraft.quote;
+  $("#note-body").value = "";
+  $("#note-form").hidden = false;
+  $("#show-notes").checked = true;
+  updateColumns();
+  $("#note-body").focus();
+};
+$("#cancel-note").onclick = closeEditor;
+$("#note-form").onsubmit = async (e) => {
+  e.preventDefault();
+  if (!currentDoc || !editorAnchor) return;
+  e.submitter.disabled = true;
+  try {
+    const payload = {
+      ...editorAnchor,
+      body: $("#note-body").value,
+      kind: editingNote?.kind || "note",
+      updatedAt: editingNote?.updatedAt,
+    };
+    const result = await api(
+      `/documents/${currentDoc.id}/notes${editingNote ? "/" + editingNote.id : ""}`,
+      { method: editingNote ? "PUT" : "POST", body: payload },
+    );
+    if (editingNote)
+      notes = notes.map((n) => (n.id === editingNote.id ? result.note : n));
+    else notes.push(result.note);
+    closeEditor();
+    renderNotes();
+    applyAnnotations();
+    status("笔记已保存，仅自己可见。");
+  } catch (e) {
+    status(e.message);
+  } finally {
+    e.submitter.disabled = false;
   }
 };
+$("#annotate").onclick = async () => {
+  if (!requireLogin()) return;
+  if (!currentDoc || !quoteDraft) {
+    status("请打开已保存文档，并选中原文");
+    return;
+  }
+  const existing = notes.find(
+    (n) =>
+      n.kind === "annotation" &&
+      n.blockId === quoteDraft.blockId &&
+      n.quote === quoteDraft.quote,
+  );
+  if (existing) {
+    jumpTo(existing);
+    return;
+  }
+  try {
+    const result = await api(`/documents/${currentDoc.id}/notes`, {
+      method: "POST",
+      body: { ...quoteDraft, body: "", kind: "annotation" },
+    });
+    notes.push(result.note);
+    renderNotes();
+    applyAnnotations();
+    status("批注已保存，可用「显示批注」开关控制显示。");
+  } catch (e) {
+    status(e.message);
+  }
+};
+function renderNotes() {
+  $("#note-count").textContent = notes.length + " 条";
+  const list = $("#note-list");
+  list.replaceChildren();
+  for (const n of [...notes].reverse()) {
+    const card = document.createElement("article");
+    card.className = "note-card";
+    const ref = document.createElement("button");
+    ref.className = "note-ref";
+    const segment = segments.find((s) => s.id === n.blockId);
+    ref.textContent = `${n.kind === "annotation" ? "批注" : "引用笔记"} · ${segment?.page ? "第 " + segment.page + " 页" : "段落 " + (segments.indexOf(segment) + 1)} ↗ 回到原文`;
+    const quote = document.createElement("blockquote");
+    quote.textContent = n.quote;
+    ref.append(quote);
+    ref.onclick = () => jumpTo(n);
+    const body = document.createElement("p");
+    body.textContent = n.body || "已标记原文，可点击编辑补充想法。";
+    const time = document.createElement("time");
+    time.textContent = new Date(n.updatedAt).toLocaleString("zh-CN");
+    const actions = document.createElement("div");
+    actions.className = "note-actions";
+    const edit = document.createElement("button");
+    edit.textContent = "编辑";
+    edit.onclick = () => editNote(n);
+    const remove = document.createElement("button");
+    remove.textContent = "移除";
+    remove.onclick = async () => {
+      try {
+        await api(`/documents/${currentDoc.id}/notes/${n.id}`, {
+          method: "DELETE",
+        });
+        notes = notes.filter((x) => x.id !== n.id);
+        renderNotes();
+        applyAnnotations();
+        status("笔记已移除。");
+      } catch (e) {
+        status(e.message);
+      }
+    };
+    actions.append(edit, remove);
+    card.append(ref, body, time, actions);
+    list.append(card);
+  }
+  if (!notes.length) {
+    const p = document.createElement("p");
+    p.className = "empty-notes";
+    p.textContent = user
+      ? "让思考留在文字旁。选中左侧原文，点击「引用原文写笔记」或「标记所选原文」。"
+      : "登录后，你的批注与笔记会保存在个人空间。公开示例上的笔记也不会分享给别人。";
+    list.append(p);
+  }
+}
+window.addEventListener("beforeunload", (e) => {
+  if ($("#note-body").value.trim()) {
+    e.preventDefault();
+    e.returnValue = "";
+  }
+});
+(async () => {
+  try {
+    user = (await api("/session")).user;
+    updateAccount();
+    await loadDocument(
+      user
+        ? localStorage.getItem("reader:last:" + user.id) || "example-md"
+        : "example-md",
+    );
+  } catch (e) {
+    status(e.message);
+    renderNotes();
+  }
+})();

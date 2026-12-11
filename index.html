@@ -4,23 +4,27 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="theme-color" content="#f4f3ed" />
-    <title>对页 · 双语阅读</title>
+    <title>对页 · 文档学习空间</title>
   </head>
   <body>
     <header>
       <a class="brand" href="./"
-        ><span class="brand-icon">对</span>对页
-        <small>PARALLEL READER</small></a
-      ><button id="settings">翻译设置</button>
+        ><span class="brand-icon">对</span>对页 <small>STUDY SPACE</small></a
+      >
+      <div class="header-actions">
+        <button id="library-open">我的文档库</button
+        ><button id="settings">我的 API</button
+        ><button id="account">登录</button>
+      </div>
     </header>
     <section class="intro">
       <div>
         <div class="eyebrow">READ BEYOND LANGUAGE</div>
-        <h1>读原文，也读懂。</h1>
-        <p>英文与中文，并肩而读。选中一段，让理解跟上目光。</p>
+        <h1>读懂，也留下思考。</h1>
+        <p>文档、译文与笔记，在同一个学习空间相遇。</p>
       </div>
       <label class="upload"
-        >＋ 打开 PDF / Markdown<input
+        >＋ 上传到我的文档库<input
           id="file"
           type="file"
           accept=".pdf,.md,.markdown,.txt"
@@ -39,13 +43,27 @@
         <div class="actions">
           <label class="sync"
             ><input id="sync" type="checkbox" checked />同步滚动</label
-          ><button id="pdf-example">PDF 示例</button
+          ><button id="pdf-example">公开示例</button
           ><button id="export">导出双语</button
           ><button id="translate" class="primary">翻译全文 ↗</button
           ><button id="stop" hidden>停止</button>
         </div>
       </nav>
-      <div class="columns">
+      <div class="view-controls">
+        <label
+          ><input id="show-translation" type="checkbox" checked />译文</label
+        ><label><input id="show-notes" type="checkbox" checked />笔记</label
+        ><label
+          ><input
+            id="show-annotations"
+            type="checkbox"
+            checked
+          />显示批注</label
+        ><button id="quote-note">引用原文写笔记</button
+        ><button id="annotate">标记所选原文</button
+        ><span id="selection-hint">先在原文选择文字或点击段落</span>
+      </div>
+      <div class="columns has-notes">
         <section class="reader-column">
           <div class="pane-label">
             <span><b>EN</b> 英文原文</span><small>选中文字，联动中文</small>
@@ -69,6 +87,29 @@
             aria-label="中文译文"
           ></div>
         </section>
+        <section id="notes-column" class="reader-column notes-column">
+          <div class="pane-label">
+            <span><b>✎</b> 我的笔记</span><small id="note-count">0 条</small>
+          </div>
+          <div class="pane notes-pane">
+            <form id="note-form" hidden>
+              <div class="eyebrow" id="note-type">引用笔记</div>
+              <blockquote id="quote-preview"></blockquote>
+              <label for="note-body">写下你的感悟</label
+              ><textarea
+                id="note-body"
+                rows="5"
+                maxlength="12000"
+                placeholder="这段话让我想到……"
+              ></textarea>
+              <div class="note-form-actions">
+                <button type="submit" class="primary">保存笔记</button
+                ><button type="button" id="cancel-note">取消</button>
+              </div>
+            </form>
+            <div id="note-list"></div>
+          </div>
+        </section>
       </div>
       <footer>
         <span id="status" role="status" aria-live="polite"
@@ -76,25 +117,84 @@
         ><span>PDF · MARKDOWN</span>
       </footer>
     </main>
-    <dialog id="config">
-      <form method="dialog">
-        <button class="close" aria-label="关闭">×</button>
-        <div class="eyebrow">TRANSLATION</div>
-        <h2>让语言不再是距离。</h2>
-        <p id="provider-status"></p>
+    <dialog id="library">
+      <button class="close" id="library-close" aria-label="关闭文档库">
+        ×
+      </button>
+      <div class="eyebrow">YOUR LEARNING SHELF</div>
+      <h2>每一次阅读，都有归处。</h2>
+      <div class="library-tabs">
+        <button id="my-library" class="active">我的文档</button
+        ><button id="public-library">公开示例</button
+        ><input
+          id="library-search"
+          type="search"
+          placeholder="搜索文档名称"
+          aria-label="搜索文档名称"
+        />
+      </div>
+      <p id="library-info"></p>
+      <div id="document-list"></div>
+    </dialog>
+    <dialog id="login">
+      <button class="close" id="login-close" aria-label="关闭登录">×</button>
+      <form id="login-form">
+        <div class="eyebrow">WELCOME BACK</div>
+        <h2>回到你的学习空间。</h2>
         <p>
-          文档在浏览器内解析；只有点击翻译后，文字才会发送到配置的模型服务。API
-          密钥由服务器保存，不进入网页。
+          使用现有游戏大厅的八个受邀账号登录。已登录大厅时，会自动继承登录状态。
         </p>
         <label
-          >阅读器访问口令（如管理员已设置）<input
-            id="access"
+          >用户名<input
+            id="username"
+            autocomplete="username"
+            required
+            maxlength="100" /></label
+        ><label
+          >密码<input
+            id="password"
             type="password"
-            autocomplete="off"
-            placeholder="仅保存在当前标签页会话中" /></label
-        ><button id="save-settings" class="primary" value="save">
-          保存设置
-        </button>
+            autocomplete="current-password"
+            required
+            maxlength="500"
+        /></label>
+        <p id="login-error" role="alert"></p>
+        <button class="primary" type="submit">登录</button>
+      </form>
+    </dialog>
+    <dialog id="config">
+      <button class="close" id="config-close" aria-label="关闭 API 设置">
+        ×
+      </button>
+      <form id="api-form">
+        <div class="eyebrow">YOUR MODEL</div>
+        <h2>配置你的学习助手。</h2>
+        <p id="provider-status"></p>
+        <p>
+          配置仅属于当前账号。密钥加密保存在服务器，不会返回网页。点击翻译时，原文将发送给你配置的模型服务。
+        </p>
+        <label
+          >API 基地址<input
+            id="api-base"
+            type="url"
+            required
+            placeholder="https://api.example.com/v1" /></label
+        ><label
+          >模型名称<input
+            id="api-model"
+            required
+            placeholder="提供商支持的模型名称"
+            maxlength="150" /></label
+        ><label
+          >API 密钥<input
+            id="api-key"
+            type="password"
+            autocomplete="new-password"
+            placeholder="已配置时留空可保留原密钥"
+        /></label>
+        <p id="api-error" role="alert"></p>
+        <button class="primary" type="submit">保存我的配置</button
+        ><button id="clear-api" type="button">清除配置</button>
       </form>
     </dialog>
     <script type="module" src="/src/main.js"></script>

@@ -479,3 +479,333 @@ dialog input {
     display: none;
   }
 }
+/* Learning workspace */
+.header-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.header-actions button {
+  font-size: 12px;
+}
+header {
+  max-width: 1800px;
+}
+main {
+  max-width: 1720px;
+}
+.intro {
+  max-width: 1800px;
+  padding-top: 24px;
+  padding-bottom: 24px;
+}
+.intro h1 {
+  font-size: 30px;
+}
+.view-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 22px;
+  background: #f7f9f3;
+  border-bottom: 1px solid #e0e6d9;
+  font-size: 12px;
+}
+.view-controls input {
+  accent-color: #285444;
+}
+.view-controls button {
+  font-size: 11px;
+  padding: 7px 10px;
+}
+.view-controls span {
+  font-size: 11px;
+  color: #8b9687;
+}
+.columns.has-notes {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(260px, 0.7fr);
+}
+.columns.no-translation {
+  grid-template-columns: minmax(0, 1fr);
+}
+.columns.no-translation.has-notes {
+  grid-template-columns: minmax(0, 1fr) minmax(260px, 0.65fr);
+}
+.columns.no-translation > .reader-column:nth-child(2) {
+  display: none;
+}
+.notes-column {
+  border-left: 1px solid #e1e6da;
+}
+.notes-pane {
+  padding: 22px 18px;
+  background: #f8f9f3;
+  font-family: inherit;
+}
+.pane {
+  height: calc(100dvh - 380px);
+}
+.notes-pane blockquote {
+  margin: 8px 0 12px;
+  padding: 8px 12px;
+  border-left: 3px solid #bdc98f;
+  color: #76826c;
+  line-height: 1.65;
+  font-size: 12px;
+  white-space: pre-wrap;
+  max-height: 150px;
+  overflow: auto;
+}
+.note-card {
+  border: 1px solid #dfe5d5;
+  border-radius: 10px;
+  padding: 15px;
+  margin-bottom: 14px;
+  background: #fff;
+}
+.note-card .note-ref {
+  display: block;
+  text-align: left;
+  border: 0;
+  padding: 0;
+  background: none;
+  width: 100%;
+  font-size: 11px;
+  color: #55734f;
+  cursor: pointer;
+}
+.note-card p {
+  font-size: 13px;
+  line-height: 1.8;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.note-card time {
+  font-size: 10px;
+  color: #9aa38f;
+}
+.note-card .note-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 12px;
+}
+.note-actions button {
+  padding: 5px 8px;
+  font-size: 10px;
+}
+.notes-pane textarea {
+  display: block;
+  resize: vertical;
+  width: 100%;
+  border: 1px solid #d3deca;
+  border-radius: 8px;
+  padding: 12px;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.7;
+  margin: 8px 0 12px;
+  background: white;
+}
+.notes-pane label {
+  font-size: 12px;
+  color: #7a8970;
+}
+.note-form-actions {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 24px;
+}
+.note-form-actions button {
+  font-size: 12px;
+}
+.annotated {
+  background: #faedba !important;
+}
+.textLayer .annotated {
+  background: #f3d66b88 !important;
+}
+body.hide-annotations .annotated {
+  background: transparent !important;
+}
+.empty-notes {
+  font-size: 13px;
+  line-height: 1.9;
+  color: #8b9781;
+  padding: 12px 2px;
+}
+#library {
+  max-width: 900px;
+  width: calc(100% - 40px);
+  max-height: 85dvh;
+}
+.library-tabs {
+  display: flex;
+  gap: 10px;
+  margin-top: 25px;
+  flex-wrap: wrap;
+}
+.library-tabs .active {
+  background: #285444;
+  color: #fff;
+}
+.library-tabs input {
+  margin: 0;
+  flex: 1;
+  min-width: 160px;
+  width: auto;
+  padding: 10px 14px;
+}
+#document-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 14px;
+}
+.document-card {
+  text-align: left;
+  padding: 20px;
+  min-height: 150px;
+  border: 1px solid #dce4d5;
+  border-radius: 12px;
+  background: #fcfdf8;
+  overflow-wrap: anywhere;
+}
+.document-card b {
+  display: block;
+  font-size: 14px;
+  margin: 14px 0;
+}
+.document-card small {
+  font-size: 11px;
+  color: #90a083;
+}
+.document-card .file-badge {
+  font-size: 10px;
+  letter-spacing: 1px;
+  color: #708c67;
+}
+.login-note {
+  font-size: 13px;
+  line-height: 1.9;
+  color: #88937b;
+  grid-column: 1/-1;
+}
+.account-avatar {
+  width: 23px;
+  height: 23px;
+  border-radius: 50%;
+  vertical-align: middle;
+  margin-right: 7px;
+}
+#note-form {
+  border-bottom: 1px solid #dce3d2;
+  margin-bottom: 20px;
+}
+#api-error,
+#login-error {
+  color: #a64f40;
+}
+#api-form input {
+  font-size: 13px;
+}
+#clear-api {
+  margin-left: 8px;
+}
+#library-info {
+  font-size: 12px;
+}
+.pdf-inner {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: top left;
+}
+#selection-hint {
+  margin-left: auto;
+}
+@media (max-width: 1100px) {
+  main {
+    width: calc(100% - 28px);
+  }
+  .columns.has-notes {
+    grid-template-columns: minmax(230px, 1fr) minmax(230px, 1fr) 270px;
+  }
+  .columns {
+    overflow-x: auto;
+  }
+  .pane {
+    height: calc(100dvh - 390px);
+  }
+  .pane:not(.pdf) {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+  .intro {
+    padding-left: 20px;
+    padding-right: 20px;
+  }
+  .view-controls {
+    gap: 9px;
+  }
+  #selection-hint {
+    display: none;
+  }
+}
+@media (max-width: 760px) {
+  header {
+    height: 66px;
+    padding: 0 12px;
+  }
+  .brand {
+    font-size: 18px;
+    gap: 6px;
+  }
+  .brand-icon {
+    padding: 5px 7px;
+  }
+  .header-actions {
+    gap: 4px;
+  }
+  .header-actions button {
+    font-size: 10px;
+    padding: 7px;
+  }
+  .intro {
+    padding: 18px 14px;
+  }
+  .intro h1 {
+    font-size: 24px;
+  }
+  .intro p {
+    max-width: 230px;
+  }
+  .upload {
+    font-size: 10px;
+  }
+  .columns.has-notes {
+    grid-template-columns: 260px 260px 280px;
+  }
+  .columns.no-translation.has-notes {
+    grid-template-columns: minmax(230px, 1fr) 280px;
+  }
+  .pane {
+    height: calc(100dvh - 370px);
+    min-height: 360px;
+  }
+  .view-controls {
+    padding: 8px 10px;
+    font-size: 10px;
+  }
+  .view-controls button {
+    font-size: 10px;
+  }
+  .toolbar {
+    padding: 10px;
+  }
+  #library {
+    padding: 24px 18px;
+  }
+  .intro .eyebrow {
+    display: none;
+  }
+}
