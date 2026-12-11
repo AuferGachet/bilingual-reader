@@ -9,7 +9,7 @@
 | 产品 | RRC（Read. Reflect. Connect.） |
 | 版本 | v0.1 |
 | 更新日期 | 2026-12-11 |
-| 状态 | 产品方向已确认，文档待评审 |
+| 状态 | 已评审确认，作为后续产品规划依据，非实施授权 |
 | 现状基线 | [CURRENT_STATE.md](../CURRENT_STATE.md)，提交 `8e361be` |
 | 建议仓库路径 | `docs/PRODUCT_VISION.md` |
 
