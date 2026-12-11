@@ -51,12 +51,12 @@ npm run build
 
 ## 部署与协作
 
-路径 `/reader/`，与 `/party/` 并列。生产需要 `server.mjs`、`store.mjs`、`model.mjs`、`dist/`；前端依赖仅用于构建。参考 `deploy/reader.service` 和 `deploy/reader-proxy.conf`，保留数据目录并使服务用户可写。
+路径 `/reader/`，与 `/party/` 并列。生产需要 `server.mjs`、`store.mjs`、`model.mjs`、`alignment.mjs`、`dist/`；前端依赖仅用于构建。参考 `deploy/reader.service` 和 `deploy/reader-proxy.conf`，保留数据目录并使服务用户可写。
 
 更新应用时应备份代码与配置，保留 `data/`，验证服务健康后再完成发布。仅在本仓库的 `master` 提交修改，不提交到 Party 仓库；协作可通过分支 PR 合并。CI 运行测试与构建。
 
 ## 当前限制
 
-每账号最多 100 个文件 / 300 MB；单文件 30 MB，PDF 80 页，Markdown 40 万字符。扫描 PDF 暂不支持 OCR，加密文件需先解密。多栏论文可能需要进一步改善分段。批注与引用定位到段落，不直接修改 PDF 原文件。Markdown 不渲染 LaTeX，外部图片与嵌入媒体不显示。个人文件暂不支持改名、删除或公开分享；笔记导出、AI 问答和复习工具列入路线图。
+每账号最多 100 个文件 / 300 MB；单文件 30 MB，PDF 80 页，Markdown 40 万字符。扫描 PDF 暂不支持 OCR，加密文件需先解密。多栏论文可能需要进一步改善分段。原文点击按视觉行高亮，选中文字按实际选区高亮；译文按保存的对应短句高亮，中英视觉行并非一一对应。新译文保存短句对齐，旧译文可点击「翻译／补齐对齐」重新生成（会调用个人 API）。批注和笔记优先定位引用的具体文字；旧引用无法匹配时只跳到段落，不整段染色。不直接修改 PDF 原文件。Markdown 不渲染 LaTeX，外部图片与嵌入媒体不显示。个人文件暂不支持改名、删除或公开分享；笔记导出、AI 问答和复习工具列入路线图。
 
 依赖 PDF.js、Marked、DOMPurify、Vite，许可详见相应依赖。公共示例文案和 PDF 为本项目创建。

@@ -198,12 +198,14 @@ export function studyStore(data, dist) {
     n.deletedAt = new Date().toISOString();
     saveState(user, id, s);
   }
-  function translation(user, id, blockId, text) {
+  function translation(user, id, blockId, text, alignment = []) {
     if (!get(user, id).segments.some((s) => s.id === blockId))
       fail(400, "段落不存在");
     if (typeof text !== "string" || text.length > 100000) fail(400, "译文无效");
     const s = state(user, id);
     s.translations[blockId] = text;
+    s.alignments ??= {};
+    s.alignments[blockId] = alignment;
     saveState(user, id, s);
   }
   const encrypt = (value) => {

@@ -180,6 +180,7 @@ export function createServer(options = {}) {
               document: doc,
               notes: state.notes.filter((n) => !n.deletedAt),
               translations: state.translations,
+              alignments: state.alignments || {},
             });
           }
         }
@@ -221,9 +222,19 @@ export function createServer(options = {}) {
               fail(400, "该段文字过长，请分章导入");
             inflight++;
             try {
-              const text = await translate(c, segment.text);
-              store.translation(user, id, segment.id, text);
-              return json(200, { translation: text });
+              const result = await translate(c, segment.text);
+              const value =
+                typeof result === "string"
+                  ? { translation: result, alignment: [] }
+                  : result;
+              store.translation(
+                user,
+                id,
+                segment.id,
+                value.translation,
+                value.alignment,
+              );
+              return json(200, value);
             } finally {
               inflight--;
             }

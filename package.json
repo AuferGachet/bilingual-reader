@@ -11,7 +11,7 @@
     "build": "vite build",
     "start": "node --env-file-if-exists=.env server.mjs",
     "test": "node --test",
-    "format": "prettier --write src server.mjs store.mjs model.mjs test index.html vite.config.js"
+    "format": "prettier --write src server.mjs store.mjs model.mjs alignment.mjs test index.html vite.config.js"
   },
   "dependencies": {
     "dompurify": "^3.5.1",

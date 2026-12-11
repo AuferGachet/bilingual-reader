@@ -809,3 +809,19 @@ body.hide-annotations .annotated {
     display: none;
   }
 }
+::highlight(reader-source) {
+  background: #e0ec95;
+  color: inherit;
+}
+::highlight(reader-target) {
+  background: #e0ec95;
+  color: inherit;
+}
+::highlight(reader-annotations) {
+  background: #f6e6ab;
+  color: inherit;
+}
+.textLayer ::highlight(reader-source),
+.textLayer ::highlight(reader-annotations) {
+  color: transparent;
+}

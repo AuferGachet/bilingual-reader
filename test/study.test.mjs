@@ -287,3 +287,17 @@ test("shared login proxies hub cookie and validates identity server-side", async
   ).json();
   assert.equal(none.user, null);
 });
+
+test("fine translation alignment persists independently for each account", async (t) => {
+  const { alignedResult } = await import("../alignment.mjs");
+  const { data, store } = fixture(t);
+  const doc = store.upload(alice, upload);
+  const result = alignedResult(doc.segments[1].text, ["原来的想法。"]);
+  store.translation(alice, doc.id, "s1", result.translation, result.alignment);
+  const restarted = studyStore(data, path.resolve("public"));
+  assert.deepEqual(
+    restarted.state(alice, doc.id).alignments.s1,
+    result.alignment,
+  );
+  assert.throws(() => restarted.state(bob, doc.id), /无权访问/);
+});

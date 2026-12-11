@@ -39,3 +39,44 @@ test("scroll follows paragraph anchors instead of raw document percentage", () =
   assert.equal(mappedScroll(1000, [100], [50], 1000, 1200), 1200);
   assert.equal(mappedScroll(0, [], [], 0, 100), 0);
 });
+
+test("fine alignment keeps source offsets, rejects missing translations and selects only touched sentences", async () => {
+  const { sourceUnits, alignedResult, overlappingUnits, renderedOffsets } =
+    await import("../alignment.mjs");
+  const source = "First idea. Second thought. Third point.";
+  const result = alignedResult(source, [
+    "第一个想法。",
+    "第二点思考。",
+    "第三个观点。",
+  ]);
+  assert.equal(sourceUnits(source).length, 3);
+  assert.equal(overlappingUnits(result.alignment, 15, 20).length, 1);
+  const unit = overlappingUnits(result.alignment, 15, 20)[0];
+  assert.equal(
+    result.translation.slice(unit.targetStart, unit.targetEnd),
+    "第二点思考。",
+  );
+  assert.throws(() => alignedResult(source, ["不完整"]), /完整/);
+  assert.equal(
+    renderedOffsets("First line. Second line.", "First line.Second line.")[11],
+    12,
+  );
+});
+test("long paragraphs create bounded clauses without losing non-whitespace source text", async () => {
+  const { sourceUnits } = await import("../alignment.mjs");
+  const text =
+    "A long discussion " +
+    "of evidence and observations ".repeat(40) +
+    ".\nNext line.";
+  const units = sourceUnits(text);
+  assert.ok(units.length > 4);
+  assert.ok(units.every((u) => u.source.length <= 240));
+  assert.equal(
+    units
+      .map((u) => u.source)
+      .join("")
+      .replace(/\s/g, ""),
+    text.replace(/\s/g, ""),
+  );
+  assert.ok(units.every((u) => text.slice(u.start, u.end) === u.source));
+});

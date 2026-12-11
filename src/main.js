@@ -1,4 +1,14 @@
 import "./style.css";
+import {
+  flatText,
+  textRange,
+  selectedOffsets,
+  lineAt,
+  mappedRanges,
+  rawRange,
+  paint,
+  revealRange,
+} from "./precise-highlight.js";
 import { demo, demoZh } from "./examples.js";
 import { marked } from "marked";
 import DOMPurify from "dompurify";
@@ -52,6 +62,7 @@ function block(segment, translation = false) {
 }
 function drawTranslations() {
   right.replaceChildren();
+  paint("reader-target", []);
   let page = 0;
   for (const s of segments) {
     if (s.page && s.page !== page) {
@@ -78,58 +89,134 @@ function setBusy(value) {
   $("#quote-note").disabled = value;
   $("#annotate").disabled = value;
 }
+let preciseSelection = [];
 function highlight(ids, reveal = false) {
   selected = ids;
-  for (const pane of [left, right]) {
-    pane
-      .querySelectorAll(".selected")
-      .forEach((e) => e.classList.remove("selected"));
-    for (const id of ids)
-      pane
-        .querySelectorAll(`[data-block="${id}"]`)
-        .forEach((e) => e.classList.add("selected"));
-  }
-  if (ids.length && reveal) {
-    const e = right.querySelector(`[data-block="${ids[0]}"]`);
-    if (e) {
-      const r = e.getBoundingClientRect(),
-        p = right.getBoundingClientRect();
-      if (r.top < p.top || r.bottom > p.bottom) {
-        activePane = left;
-        right.scrollTop += r.top - p.top - 30;
-      }
+  renderPrecise(reveal);
+}
+function renderPrecise(reveal = false) {
+  const sourceRanges = [],
+    targetRanges = [];
+  let missing = false;
+  for (const item of preciseSelection) {
+    const seg = segments.find((s) => s.id === item.id);
+    if (!seg) continue;
+    const source = flatText(left, item.id);
+    sourceRanges.push(textRange(source, item.start, item.end));
+    if (!seg.alignment?.length) {
+      missing = true;
+      continue;
     }
+    for (const unit of mappedRanges(
+      left,
+      item.id,
+      seg.text,
+      seg.alignment,
+      item.start,
+      item.end,
+    )) {
+      const r = rawRange(
+        right,
+        item.id,
+        seg.translation,
+        unit.targetStart,
+        unit.targetEnd,
+      );
+      if (r) targetRanges.push(r);
+    }
+  }
+  const supported = paint("reader-source", sourceRanges);
+  paint("reader-target", targetRanges);
+  if (reveal && targetRanges.length) {
+    activePane = left;
+    revealRange(right, targetRanges[0]);
+  }
+  if (missing)
+    status(
+      "原文已精确选中。此段旧译文还没有短句对应关系，点击「翻译／补齐对齐」可重新生成。",
+    );
+  else if (!supported) status("当前浏览器不支持精细高亮，请升级到新版浏览器。");
+}
+function captureSelection() {
+  const selection = getSelection();
+  if (!selection?.rangeCount || selection.isCollapsed) return;
+  const range = selection.getRangeAt(0);
+  if (!left.contains(range.commonAncestorContainer)) return;
+  preciseSelection = [];
+  for (const seg of segments) {
+    const offsets = selectedOffsets(flatText(left, seg.id), range);
+    if (offsets) preciseSelection.push({ id: seg.id, ...offsets });
+  }
+  highlight(
+    preciseSelection.map((s) => s.id),
+    true,
+  );
+  if (preciseSelection.length) {
+    quoteDraft = {
+      blockId: preciseSelection[0].id,
+      quote: selection.toString().slice(0, 6000),
+    };
+    $("#selection-hint").textContent = "已选中原文行／文字 · 对应中文短句联动";
   }
 }
-left.addEventListener("mouseup", () => {
-  const selection = getSelection();
-  if (selection?.rangeCount && !selection.isCollapsed) {
-    const range = selection.getRangeAt(0);
-    const ids = new Set();
-    left.querySelectorAll("[data-block]").forEach((e) => {
-      if (range.intersectsNode(e)) ids.add(e.dataset.block);
-    });
-    highlight([...ids], true);
-    if (ids.size) {
-      quoteDraft = {
-        blockId: [...ids][0],
-        quote: selection.toString().slice(0, 6000),
-      };
-      $("#selection-hint").textContent = "已选中原文 · 可以写笔记或做批注";
-    }
-  }
-});
-left.addEventListener("touchend", () =>
-  setTimeout(() => left.dispatchEvent(new Event("mouseup")), 80),
-);
+left.addEventListener("mouseup", captureSelection);
+left.addEventListener("touchend", () => setTimeout(captureSelection, 80));
 for (const pane of [left, right]) {
   pane.addEventListener("click", (e) => {
     if (!getSelection()?.isCollapsed) return;
-    const target = e.target.closest("[data-block]");
-    if (target) {
-      highlight([target.dataset.block], pane === left);
-      const seg = segments.find((s) => s.id === target.dataset.block);
-      if (seg) quoteDraft = { blockId: seg.id, quote: seg.text.slice(0, 6000) };
+    const line = lineAt(pane, e);
+    if (!line) return;
+    const seg = segments.find((s) => s.id === line.id);
+    if (!seg) return;
+    if (pane === left) {
+      preciseSelection = [{ id: line.id, start: line.start, end: line.end }];
+      quoteDraft = {
+        blockId: line.id,
+        quote: line.flat.text.slice(line.start, line.end),
+      };
+      highlight([line.id], true);
+    } else {
+      if (!seg.alignment?.length) return;
+      const reverse = seg.alignment.map((u) => ({
+        sourceStart: u.targetStart,
+        sourceEnd: u.targetEnd,
+        targetStart: u.sourceStart,
+        targetEnd: u.sourceEnd,
+      }));
+      const units = mappedRanges(
+        right,
+        line.id,
+        seg.translation,
+        reverse,
+        line.start,
+        line.end,
+      );
+      preciseSelection = units
+        .map((u) => {
+          const r = rawRange(
+            left,
+            line.id,
+            seg.text,
+            u.targetStart,
+            u.targetEnd,
+          );
+          return r
+            ? { id: line.id, ...selectedOffsets(flatText(left, line.id), r) }
+            : null;
+        })
+        .filter(Boolean);
+      highlight([line.id]);
+      activePane = right;
+      revealRange(
+        left,
+        preciseSelection.length
+          ? textRange(
+              flatText(left, line.id),
+              preciseSelection[0].start,
+              preciseSelection[0].end,
+            )
+          : null,
+      );
     }
   });
   for (const evt of ["wheel", "touchstart", "pointerdown", "keydown"])
@@ -172,6 +259,9 @@ for (const pane of [left, right]) {
 }
 function showMarkdown(text, translations = []) {
   left.classList.remove("pdf");
+  preciseSelection = [];
+  paint("reader-source", []);
+  paint("reader-target", []);
   segments = markdownSegments(text);
   segments.forEach((s, i) => {
     s.translation = translations[i] || (s.literal ? s.text : null);
@@ -246,6 +336,9 @@ async function openPDF(file) {
   pdf = await pdfjs.getDocument({ data, isEvalSupported: false }).promise;
   if (pdf.numPages > 80) throw Error("当前支持最多 80 页，请拆分 PDF 后打开。");
   segments = [];
+  preciseSelection = [];
+  paint("reader-source", []);
+  paint("reader-target", []);
   left.replaceChildren();
   right.replaceChildren();
   left.classList.add("pdf");
@@ -377,10 +470,12 @@ $("#translate").onclick = async () => {
   if (!segments.length) return;
   setBusy(true);
   controller = new AbortController();
-  let done = segments.filter((s) => s.translation).length;
+  let done = segments.filter(
+    (s) => s.translation && (s.alignment?.length || s.literal),
+  ).length;
   try {
     for (const s of segments) {
-      if (s.translation) continue;
+      if (s.translation && (s.alignment?.length || s.literal)) continue;
       status(`正在翻译第 ${++done} / ${segments.length} 段…`);
       const response = await fetch(
         `./api/documents/${currentDoc.id}/translate`,
@@ -396,6 +491,7 @@ $("#translate").onclick = async () => {
       const result = await response.json();
       if (!response.ok) throw Error(result.error || "翻译失败");
       s.translation = result.translation;
+      s.alignment = result.alignment;
       const old = right.querySelector(`[data-block="${s.id}"]`);
       old.replaceWith(block(s, true));
       $("#progress").textContent = `${done} / ${segments.length} 段已完成`;
@@ -602,11 +698,15 @@ async function loadDocument(id) {
     const defaults = new Map(
       data.document.segments.map((s) => [s.id, s.translation]),
     );
-    for (const s of segments)
+    for (const s of segments) {
       s.translation =
         data.translations[s.id] ||
         defaults.get(s.id) ||
         (s.literal ? s.text : null);
+      s.alignment = data.translations[s.id]
+        ? data.alignments?.[s.id] || []
+        : data.document.segments.find((x) => x.id === s.id)?.alignment || [];
+    }
     drawTranslations();
     renderNotes();
     applyAnnotations();
@@ -656,28 +756,37 @@ $("#show-annotations").onchange = () => {
     "hide-annotations",
     !$("#show-annotations").checked,
   );
+  applyAnnotations();
 };
 function applyAnnotations() {
-  document
-    .querySelectorAll(".annotated")
-    .forEach((e) => e.classList.remove("annotated"));
-  for (const n of notes.filter((n) => n.kind === "annotation"))
-    for (const pane of [left, right])
-      pane
-        .querySelectorAll(`[data-block="${n.blockId}"]`)
-        .forEach((e) => e.classList.add("annotated"));
+  const ranges = [];
+  if ($("#show-annotations").checked) {
+    for (const n of notes.filter((n) => n.kind === "annotation")) {
+      const flat = flatText(left, n.blockId),
+        start = flat.text.indexOf(n.quote);
+      if (start >= 0)
+        ranges.push(textRange(flat, start, start + n.quote.length));
+    }
+  }
+  paint("reader-annotations", ranges);
 }
 function jumpTo(n) {
-  const el = left.querySelector(`[data-block="${n.blockId}"]`);
-  if (!el) {
-    status("此引用无法定位，请重新打开文档");
-    return;
+  const flat = flatText(left, n.blockId),
+    start = flat.text.indexOf(n.quote);
+  if (start >= 0) {
+    preciseSelection = [{ id: n.blockId, start, end: start + n.quote.length }];
+    activePane = left;
+    revealRange(left, textRange(flat, start, start + n.quote.length));
+    highlight([n.blockId], true);
+    status("已定位到引用原文：" + n.quote.slice(0, 60));
+  } else {
+    const el = left.querySelector(`[data-block="${n.blockId}"]`);
+    if (el) {
+      left.scrollTop +=
+        el.getBoundingClientRect().top - left.getBoundingClientRect().top - 30;
+      status("已定位到引用段落；旧引用文字无法精确匹配。");
+    } else status("引用无法定位，请重新打开文档。");
   }
-  activePane = left;
-  left.scrollTop +=
-    el.getBoundingClientRect().top - left.getBoundingClientRect().top - 30;
-  highlight([n.blockId], true);
-  status("已定位到引用原文：" + n.quote.slice(0, 60));
 }
 function closeEditor() {
   $("#note-form").hidden = true;
