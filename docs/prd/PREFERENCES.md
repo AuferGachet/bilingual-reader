@@ -1,6 +1,6 @@
 # RRC · PREFERENCES / 个性化设置
 
-> T003-C · v1.0 定稿稿 · 2026-12-13 · 待文档 PR 核对与合并，非实施授权
+> T003-D-R1 · v1.1 修订稿 · 2026-12-13 · 待第二轮独立评审与负责人确认，非实施授权
 
 依据：[PRD 总纲](../PRD.md) · [需求矩阵](REQUIREMENTS_MATRIX.md) · [一致性审查](CONSISTENCY_REVIEW.md)
 
