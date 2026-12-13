@@ -1,8 +1,8 @@
 # RRC · 需求追踪矩阵
 
-> T003-D-R1 · v1.1 · 非实施授权。所有需求当前为规划态，验收尚未执行。
+> T003-D-FINAL · v1.1 正式版 · 2026-12-13 · 产品负责人已确认，独立评审通过 · 实施授权：无
 
-共 58 项基础/核心需求，P0 22 项、P1 36 项，355 条模块验收。P2 为条目内增强范围，另见总纲。交叉引用不是严格施工依赖。
+共 58 项基础/核心需求，P0 22 项、P1 36 项，356 条模块验收。P2 为条目内增强范围，另见总纲。交叉引用不是严格施工依赖。
 
 | 需求 | 优先级 | 页面 | 关联需求 | 验收编号 | 决策来源 / 审查 |
 |---|---|---|---|---|---|
@@ -11,18 +11,18 @@
 | [CORE-003](CORE.md#core-003) 可靠保存与一致性 | P0 | 全局 | [CORE-002](CORE.md#core-002) | CORE-003-AC01–AC06 | T003-A 基础能力；T003-B C12、C06 |
 | [CORE-004](CORE.md#core-004) 回收站、删除与恢复 | P0 | S01/R01/F01/F02/C01 | [CORE-002](CORE.md#core-002)、[CORE-003](CORE.md#core-003) | CORE-004-AC01–AC07 | T003-A 基础能力；T003-B C12、C01、C04、C07、C11 |
 | [CORE-005](CORE.md#core-005) 自动备份与用户导出 | P0 | S01 | [CORE-002](CORE.md#core-002)、[CORE-004](CORE.md#core-004)、[READ-004](READ.md#read-004) | CORE-005-AC01–AC07 | T003-A 基础能力；T003-B C12、C11。R02 双语文档与笔记分别导出 |
-| [CORE-006](CORE.md#core-006) 现有数据兼容与迁移 | P0 | 全局 | [CORE-003](CORE.md#core-003)、[CORE-005](CORE.md#core-005)、[READ-007](READ.md#read-007) | CORE-006-AC01–AC07 | T003-A 基础能力；T003-B C12。R01 历史 TXT 迁移 |
+| [CORE-006](CORE.md#core-006) 现有数据兼容与迁移 | P0 | 全局 | [CORE-003](CORE.md#core-003)、[CORE-005](CORE.md#core-005)、[READ-007](READ.md#read-007) | CORE-006-AC01–AC07 | T003-A 基础能力；T003-B C12。F01 历史 TXT 及关联资产迁移，升级保留上传能力 |
 | [CORE-007](CORE.md#core-007) 安全与隐私 | P0 | 全局 | [CORE-002](CORE.md#core-002) | CORE-007-AC01–AC06 | T003-A 基础能力；T003-B C12 |
 | [CORE-008](CORE.md#core-008) 在线同步与本地草稿保护 | P0 | 全局 | [CORE-003](CORE.md#core-003) | CORE-008-AC01–AC07 | T003-A 基础能力；T003-B C12、C06 |
-| [READ-001](READ.md#read-001) 文档库、私人书桌与阅读记录 | P1 | H01/R01/R03 | [CORE-001](CORE.md#core-001)、[CORE-002](CORE.md#core-002)、[READ-007](READ.md#read-007) | READ-001-AC01–AC06 | T003-A 阅读空间；T003-B C12、C07、C11 |
+| [READ-001](READ.md#read-001) 文档库、私人书桌与阅读记录 | P1 | H01/R01/R03 | [CORE-001](CORE.md#core-001)、[CORE-002](CORE.md#core-002)、[READ-007](READ.md#read-007) | READ-001-AC01–AC07 | T003-A 阅读空间；T003-B C12、C07、C11。F01 保留 TXT 上传、阅读及管理 |
 | [READ-002](READ.md#read-002) 阅读工作台与多栏联动 | P1 | R02 | [READ-007](READ.md#read-007)、[READ-003](READ.md#read-003)、[READ-004](READ.md#read-004)、[PREF-006](PREFERENCES.md#pref-006) | READ-002-AC01–AC06 | T003-A 阅读空间；T003-B C12 |
 | [READ-003](READ.md#read-003) 精确阅读位置与恢复 | P1 | H01/R02/R03 | [READ-007](READ.md#read-007)、[CORE-008](CORE.md#core-008) | READ-003-AC01–AC11 | T003-A 阅读空间；T003-B C12、C03、C06 |
 | [READ-004](READ.md#read-004) 按需翻译与双语对齐 | P1 | R02 | [READ-007](READ.md#read-007)、[AI-001](AI.md#ai-001)、[AI-002](AI.md#ai-002)、[AI-007](AI.md#ai-007)、[CORE-005](CORE.md#core-005) | READ-004-AC01–AC09 | T003-A 阅读空间；T003-B C12、C03、C05。R02 双语 Markdown 导出 |
 | [READ-005](READ.md#read-005) 名词、动词语言辅助 | P1 | R02 | [READ-007](READ.md#read-007)、[AI-002](AI.md#ai-002)、[PREF-005](PREFERENCES.md#pref-005) | READ-005-AC01–AC06 | T003-A 阅读空间；T003-B C12、C03、C05 |
 | [READ-006](READ.md#read-006) 阅读外观与排版 | P1 | R02/S01 | [PREF-001](PREFERENCES.md#pref-001)、[PREF-002](PREFERENCES.md#pref-002)、[PREF-004](PREFERENCES.md#pref-004)、[PREF-005](PREFERENCES.md#pref-005) | READ-006-AC01–AC04 | T003-A 阅读空间；T003-B C12 |
-| [READ-007](READ.md#read-007) 格式、解析及来源身份 | P0 | R01/R02 | [CORE-003](CORE.md#core-003)、[CORE-006](CORE.md#core-006) | READ-007-AC01–AC08 | T003-A 阅读空间；T003-B C12、C03。R01 历史 TXT 阅读 |
+| [READ-007](READ.md#read-007) 格式、解析及来源身份 | P0 | R01/R02 | [CORE-003](CORE.md#core-003)、[CORE-006](CORE.md#core-006) | READ-007-AC01–AC08 | T003-A 阅读空间；T003-B C12、C03。F01 新旧 TXT 兼容阅读与重开 |
 | [ANNOT-001](ANNOTATION.md#annot-001) 精确持久批注与统一锚点 | P0 | R02 | [READ-007](READ.md#read-007)、[CORE-003](CORE.md#core-003) | ANNOT-001-AC01–AC05 | T003-A 批注系统；T003-B C12、C03 |
-| [ANNOT-002](ANNOTATION.md#annot-002) 标记样式与个人语义分类 | P1 | R02/S01 | [ANNOT-001](ANNOTATION.md#annot-001)、[CORE-002](CORE.md#core-002) | ANNOT-002-AC01–AC08 | T003-A 批注系统；T003-B C12。R04 AC01 按负责人确认范围与 T004 规范验收 |
+| [ANNOT-002](ANNOTATION.md#annot-002) 标记样式与个人语义分类 | P1 | R02/S01 | [ANNOT-001](ANNOTATION.md#annot-001)、[CORE-002](CORE.md#core-002) | ANNOT-002-AC01–AC08 | T003-A 批注系统；T003-B C12。F02 AC01 首期必验全部六种样式及自定义颜色 |
 | [ANNOT-003](ANNOTATION.md#annot-003) 批注、引用与笔记独立 | P0 | R02/F02 | [ANNOT-001](ANNOTATION.md#annot-001)、[REFLECT-001](REFLECT.md#reflect-001)、[REFLECT-003](REFLECT.md#reflect-003) | ANNOT-003-AC01–AC07 | T003-A 批注系统；T003-B C12、C02 |
 | [ANNOT-004](ANNOTATION.md#annot-004) 批注浏览与独立显示 | P1 | R02 | [ANNOT-002](ANNOTATION.md#annot-002)、[ANNOT-003](ANNOTATION.md#annot-003) | ANNOT-004-AC01–AC05 | T003-A 批注系统；T003-B C12 |
 | [ANNOT-005](ANNOTATION.md#annot-005) 批注编辑与删除 | P1 | R02 | [ANNOT-001](ANNOTATION.md#annot-001)、[ANNOT-002](ANNOTATION.md#annot-002)、[CORE-004](CORE.md#core-004) | ANNOT-005-AC01–AC05 | T003-A 批注系统；T003-B C12、C04 |
@@ -52,7 +52,7 @@
 | [PREF-002](PREFERENCES.md#pref-002) 独立阅读主题 | P1 | S01/R02 | [PREF-001](PREFERENCES.md#pref-001)、[READ-007](READ.md#read-007) | PREF-002-AC01–AC05 | T003-A 个性化设置；T003-B C12 |
 | [PREF-003](PREFERENCES.md#pref-003) 个人阅读主题管理 | P1 | S01 | [PREF-002](PREFERENCES.md#pref-002)、[CORE-008](CORE.md#core-008) | PREF-003-AC01–AC06 | T003-A 个性化设置；T003-B C12 |
 | [PREF-004](PREFERENCES.md#pref-004) 字体与排版 | P1 | S01/R02 | [READ-006](READ.md#read-006)、[CORE-008](CORE.md#core-008) | PREF-004-AC01–AC06 | T003-A 个性化设置；T003-B C12 |
-| [PREF-005](PREFERENCES.md#pref-005) 批注及语言辅助偏好 | P1 | S01/R02 | [ANNOT-002](ANNOTATION.md#annot-002)、[ANNOT-004](ANNOTATION.md#annot-004)、[READ-005](READ.md#read-005) | PREF-005-AC01–AC04 | T003-A 个性化设置；T003-B C12 |
+| [PREF-005](PREFERENCES.md#pref-005) 批注及语言辅助偏好 | P1 | S01/R02 | [ANNOT-002](ANNOTATION.md#annot-002)、[ANNOT-004](ANNOTATION.md#annot-004)、[READ-005](READ.md#read-005) | PREF-005-AC01–AC04 | T003-A 个性化设置；T003-B C12。F02 六种默认样式可选，历史批注不变 |
 | [PREF-006](PREFERENCES.md#pref-006) 工作空间及默认首页 | P1 | H01/S01/R02/F03 | [READ-002](READ.md#read-002)、[REFLECT-006](REFLECT.md#reflect-006) | PREF-006-AC01–AC06 | T003-A 个性化设置；T003-B C12 |
 | [PREF-007](PREFERENCES.md#pref-007) 语言与国际化 | P1 | 全局 | [CORE-008](CORE.md#core-008) | PREF-007-AC01–AC04 | T003-A 个性化设置；T003-B C12 |
 | [PREF-008](PREFERENCES.md#pref-008) 账号偏好与设备布局同步 | P0 | S01 | [CORE-008](CORE.md#core-008)、[CORE-002](CORE.md#core-002) | PREF-008-AC01–AC06 | T003-A 个性化设置；T003-B C12、C06 |
