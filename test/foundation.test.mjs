@@ -42,9 +42,8 @@ const data = { label: "first", rank: 1 };
 
 test("DB smoke: installed native driver, WAL settings and integrity", (t) => {
   const { db, version } = fixture(t);
-  const driver = createRequire(import.meta.url)(
-    "better-sqlite3/package.json",
-  ).version;
+  const require = createRequire(import.meta.url);
+  const driver = require("better-sqlite3/package.json").version;
   t.diagnostic(
     [
       process.platform,
@@ -57,7 +56,10 @@ test("DB smoke: installed native driver, WAL settings and integrity", (t) => {
       version,
     ].join(" "),
   );
-  assert.equal(driver, "13.2.0");
+  assert.equal(
+    driver,
+    require("../package.json").dependencies["better-sqlite3"],
+  );
   for (const [name, value] of Object.entries({
     foreign_keys: 1,
     journal_mode: "wal",
