@@ -1,3 +1,4 @@
+import { readerRoute, readerError } from "./server/routes/reader.js";
 import http from "node:http";
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
@@ -136,7 +137,14 @@ export function createServer(options = {}) {
         }
         const user = await identity(req);
         if (route === "/reader/api/session" && req.method === "GET")
-          return json(200, { user });
+          return json(200, {
+            user,
+            ...(options.reader ? { isolatedReader: true } : {}),
+          });
+        // A shared login cookie may have changed in another tab.
+        const expected = req.headers["x-reader-account"];
+        if (expected && expected !== user?.id)
+          fail(401, "账号已切换，请重新登录");
         if (route === "/reader/api/public" && req.method === "GET")
           return json(200, {
             documents: store.publicDocs().map(({ segments, ...d }) => ({
@@ -186,6 +194,27 @@ export function createServer(options = {}) {
         }
         if (!user) fail(401, "请先使用现有大厅账号登录");
         rate(user.id, 180);
+        if (options.reader && route.startsWith("/reader/api/v2/")) {
+          return await readerRoute({
+            repo: options.reader(user.id),
+            path: route.slice("/reader/api/v2/".length),
+            req,
+            res,
+            json,
+            body,
+            model: async (text, language) => {
+              const config = store.settings(user);
+              if (!config) fail(503, "请先配置自己的模型");
+              if (inflight >= 3) fail(429, "翻译请求较多");
+              inflight++;
+              try {
+                return await translate(config, text, language);
+              } finally {
+                inflight--;
+              }
+            },
+          });
+        }
         if (route === "/reader/api/config" && req.method === "POST") {
           store.configure(user, await body(req));
           return json(200, { ok: true });
@@ -277,6 +306,8 @@ export function createServer(options = {}) {
       );
       res.end(req.method === "HEAD" ? undefined : await readFile(file));
     } catch (e) {
+      if (!res.headersSent && req.url.startsWith("/reader/api/v2/"))
+        return json(...readerError(e));
       if (!res.headersSent)
         json(e.status || (e.code === "ENOENT" ? 404 : 500), {
           error: e.status

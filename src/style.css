@@ -809,6 +809,9 @@ body.hide-annotations .annotated {
     display: none;
   }
 }
+::highlight(reader-position) {
+  background: rgba(128, 167, 197, 0.28);
+}
 ::highlight(reader-source) {
   background: #e0ec95;
   color: inherit;

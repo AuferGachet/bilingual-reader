@@ -1,6 +1,9 @@
 // Stable source offsets; document/paragraph IDs stay unchanged for existing notes.
 export function sourceUnits(text) {
   const result = [];
+  const graphemes = new Intl.Segmenter("und", {
+    granularity: "grapheme",
+  }).segment(text);
   const segmenter = new Intl.Segmenter("en", { granularity: "sentence" });
   for (const line of text.matchAll(/[^\n]+/g)) {
     for (const sentence of segmenter.segment(line[0])) {
@@ -16,6 +19,11 @@ export function sourceUnits(text) {
           const space = text.lastIndexOf(" ", cut);
           if (space > start + 60) cut = space;
         }
+        const boundary = graphemes.containing(cut);
+        cut =
+          boundary.index > start
+            ? boundary.index
+            : boundary.index + boundary.segment.length;
         result.push({ start, end: cut, source: text.slice(start, cut) });
         start = cut;
         while (start < end && /\s/.test(text[start])) start++;
