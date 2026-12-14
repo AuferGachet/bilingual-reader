@@ -74,6 +74,28 @@ export async function readerRoute({
     repo.registerExample(id, doc.name, bytes, snapshot);
     return ok({ id });
   }
+  if (resource === "relations") {
+    if (method === "GET" && parts.length === 1)
+      return ok(
+        repo.graph(
+          new URL(req.url, "http://localhost").searchParams.get("after") ?? "",
+        ),
+      );
+    if (
+      (method === "POST" && parts.length === 1) ||
+      (parts.length === 2 && id && ["PATCH", "DELETE"].includes(method))
+    ) {
+      const x = await read();
+      return ok(
+        repo.mutateStudy({
+          ...x,
+          id,
+          kind: "relation",
+          action: method === "DELETE" ? "delete" : "save",
+        }),
+      );
+    }
+  }
   if (resource === "study") {
     if (method === "GET" && parts.length <= 2) return ok(repo.study(id));
     if (method === "POST" && parts.length === 1)

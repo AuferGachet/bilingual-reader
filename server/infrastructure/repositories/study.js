@@ -36,6 +36,7 @@ function ids(values, limit = 100) {
   return values.map((v) => text(v, 100));
 }
 export function studyFor({
+  knowledge,
   connection,
   owner,
   bumpLinks,
@@ -386,6 +387,8 @@ export function studyFor({
       ["annotation", "annotations"],
       ["category", "annotation_categories"],
       ["tag", "note_tags"],
+      ["relation", "note_relations"],
+      ["relationType", "relation_types"],
     ]).get(x.kind);
     if (
       !table ||
@@ -393,6 +396,7 @@ export function studyFor({
       (!x.id && (x.action !== "save" || x.revision !== 0))
     )
       invalid();
+
     const op = operation("study", x.id ?? null, x);
     const events = [];
     let retry = true;
@@ -403,12 +407,20 @@ export function studyFor({
           const id = x.id ? text(x.id, 100) : randomUUID();
           const old = x.id
             ? check(
-                get("SELECT * FROM " + table + " WHERE owner=? AND id=?", id),
+                get(
+                  "SELECT * FROM " +
+                    table +
+                    " WHERE owner=? AND id=?" +
+                    (x.kind === "relationType" ? " AND system=0" : ""),
+                  id,
+                ),
                 x.revision ?? null,
               )
             : null;
           if (x.kind === "note") writeNote(id, x, old, events);
           else if (x.kind === "annotation") mark(id, x, old, events);
+          else if (x.kind === "relation" || x.kind === "relationType")
+            knowledge.write(id, x, old);
           else label(table, id, x, old);
           if (x.action === "delete" && x.kind !== "note")
             events.push({ kind: x.kind, id });
@@ -443,5 +455,5 @@ export function studyFor({
     }
     return receipt;
   }
-  return { study, mutateStudy };
+  return { study, mutateStudy, graph: knowledge.graph };
 }

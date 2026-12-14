@@ -8,6 +8,7 @@ const invalid = () => fail(400, "请核对操作及确认范围");
 const conflict = () => fail(409, "版本或影响范围已变化，请刷新后重新确认");
 const now = () => new Date().toISOString();
 export function lifecycleFor({
+  knowledge,
   connection,
   owner,
   operation,
@@ -63,6 +64,7 @@ export function lifecycleFor({
         revision: n.revision,
         deleted: n.deleted,
         tags,
+        relations: knowledge.incident(id),
         references: rows.length,
       };
     }
@@ -252,6 +254,7 @@ export function lifecycleFor({
         }));
       }
       const data = {
+        ...knowledge.graph(),
         documents,
         notes,
         tags: all(
@@ -265,6 +268,7 @@ export function lifecycleFor({
       const manifest = {
         format: "rrc-json-1",
         created: now(),
+        relations: data.relations.length,
         notes: notes.length,
         documents: documents.length,
         references: notes.reduce((n, v) => n + v.references.length, 0),

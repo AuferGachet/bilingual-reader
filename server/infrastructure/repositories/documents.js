@@ -1,3 +1,4 @@
+import { knowledgeFor } from "./knowledge.js";
 import { lifecycleFor } from "./lifecycle.js";
 import { drainPurge } from "../purge.js";
 import { studyFor } from "./study.js";
@@ -341,10 +342,20 @@ export function documentRepository(connection) {
         target: resolveAnchor(anchor, parse, d.status),
       };
     }
+    const knowledge = knowledgeFor({ get, all, run });
     return {
       doc,
       file: (id) => file(id),
-      ...lifecycleFor({ connection, owner, operation, get, all, run, file }),
+      ...lifecycleFor({
+        knowledge,
+        connection,
+        owner,
+        operation,
+        get,
+        all,
+        run,
+        file,
+      }),
       upload,
       registerExample,
       reparse,
@@ -360,6 +371,7 @@ export function documentRepository(connection) {
             ",(SELECT count(*) FROM text_segments WHERE owner=documents.owner AND doc=documents.id AND parse=documents.active) AS segmentCount FROM documents WHERE owner=? AND status='active' AND id NOT LIKE 'example-%' ORDER BY updated DESC LIMIT 100",
         ),
       ...studyFor({
+        knowledge,
         connection,
         owner,
         get,

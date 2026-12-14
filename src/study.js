@@ -1,3 +1,4 @@
+import { knowledgeSpace } from "./features/knowledge/space.js";
 import { submitEdit } from "./study-submit.js";
 import { localDrafts } from "./local-drafts.js";
 import { styles } from "./mark-styles.js";
@@ -18,12 +19,16 @@ const types = {
   note: "笔记",
   annotation: "批注",
   tag: "标签",
+  relation: "知识关系",
+  relationType: "关系类型",
   category: "分类",
 };
 const kinds = {
   note: "notes",
   annotation: "annotations",
   tag: "tags",
+  relation: "relations",
+  relationType: "relationTypes",
   category: "categories",
 };
 const change = (kind, row, action = "save", more = {}) => ({
@@ -117,6 +122,19 @@ export function studyPanel({
     const token = ++sequence;
     const result = await api("/v2/study" + (page ? "/" + page.id : ""));
     if (token !== sequence || signal.aborted) return;
+    if (space.needsGraph()) {
+      const graph = await api("/v2/relations");
+      while (graph.next) {
+        if (token !== sequence || signal.aborted) return;
+        const more = await api(
+          "/v2/relations?after=" + encodeURIComponent(graph.next),
+        );
+        graph.relations.push(...more.relations);
+        graph.next = more.next;
+      }
+      if (token !== sequence || signal.aborted) return;
+      Object.assign(result, graph);
+    }
     data = result;
     render();
   }
@@ -190,11 +208,10 @@ export function studyPanel({
           return;
         }
         if (signal.aborted) return;
-        const latest = data[kinds[value.kind]].find(
+        const latest = data[kinds[value.kind]]?.find(
           (row) => row.id === value.id,
         );
-        notice.textContent =
-          "记录已变化或删除，未覆盖。请对照最新记录，保留草稿或另存。";
+        notice.textContent = e.message + " · 未覆盖，请核对后重试。";
         if (editing && latest)
           element(
             "blockquote",
@@ -285,21 +302,73 @@ export function studyPanel({
       if (source || action === "reference" || value.referenceId)
         input("reflection", "摘录思考", "textarea");
     } else {
-      if (kind !== "annotation") input("name", "名称");
-      if (kind === "category") {
-        input("description", "说明");
-        input("archived", "归档", "checkbox");
-        input("defaultStyle", "分类建议样式", "", styles);
-      }
-      if (kind === "annotation") {
-        input("style", "样式", "", styles);
-        links("categories", data.categories);
-        button(form, "设为新批注默认样式", async () => {
-          await safety.save({ style: value.style, color: value.color });
-          notice.textContent = "账号默认样式已同步，历史批注保持不变";
+      if (kind === "relation") {
+        const choices = Object.fromEntries(
+          data.notes.map((n) => [n.id, title(n)]),
+        );
+        const from = input("fromNoteId", "起点", "", choices),
+          to = input("toNoteId", "终点", "", choices);
+        from.disabled = to.disabled = !!value.id;
+        const options = (data.relationTypes ?? []).filter(
+          (t) => !t.archived || t.id === value.typeId,
+        );
+        const type = input(
+          "typeId",
+          "关系类型",
+          "",
+          Object.fromEntries(
+            options.map((t) => [
+              t.id,
+              t.name +
+                (t.direction === "both" ? " ↔" : " →") +
+                (t.description ? " · " + t.description : ""),
+            ]),
+          ),
+        );
+        const chooseDirection = () => {
+          value.direction = options.find((t) => t.id === type.value)?.direction;
+        };
+        chooseDirection();
+        type.addEventListener("input", () => {
+          chooseDirection();
+          protect(value);
         });
+        if (value.id) {
+          const reverse = input("reverse", "确认反转方向", "checkbox");
+          function direction() {
+            reverse.disabled =
+              options.find((t) => t.id === type.value)?.direction !== "single";
+            if (reverse.disabled) reverse.checked = value.reverse = false;
+          }
+          type.onchange = () => {
+            direction();
+            protect(value);
+          };
+          direction();
+        }
+        input("explanation", "关系说明", "textarea");
+      } else if (kind === "relationType") {
+        input("name", "名称");
+        input("description", "说明");
+        input("direction", "方向", "", { single: "单向 →", both: "双向 ↔" });
+        input("archived", "归档，保留已有关系", "checkbox");
+      } else {
+        if (kind !== "annotation") input("name", "名称");
+        if (kind === "category") {
+          input("description", "说明");
+          input("archived", "归档", "checkbox");
+          input("defaultStyle", "分类建议样式", "", styles);
+        }
+        if (kind === "annotation") {
+          input("style", "样式", "", styles);
+          links("categories", data.categories);
+          button(form, "设为新批注默认样式", async () => {
+            await safety.save({ style: value.style, color: value.color });
+            notice.textContent = "账号默认样式已同步，历史批注保持不变";
+          });
+        }
+        input("color", "自定义颜色", "color");
       }
-      input("color", "自定义颜色", "color");
     }
     button(form, "保存", async () => {
       form.disabled = true;
@@ -327,7 +396,7 @@ export function studyPanel({
       }
     });
     if (stored) {
-      const row = data[kinds[kind]].find((x) => x.id === payload.id);
+      const row = data[kinds[kind]]?.find((x) => x.id === payload.id);
       notice.textContent = pending
         ? "上次提交待确认，保存时先核对结果"
         : payload.id && row?.revision !== stored.baseRevision
@@ -357,6 +426,7 @@ export function studyPanel({
     );
   }
   async function jump(row) {
+    space.hide();
     if (page?.id !== row.documentId) await navigate(row.documentId);
     if (signal.aborted || page?.id !== row.documentId) return;
     const latest = [
@@ -376,7 +446,7 @@ export function studyPanel({
             row.references.length +
             " 条引用和 " +
             row.tags.length +
-            " 个标签关联，独立批注保留。"
+            " 个标签关联，知识关系暂时隐藏，独立批注保留。"
           : kind === "category"
             ? "删除分类将解除 " + row.impact + " 条关联，批注及其余分类保留。"
             : "确认删除？其他独立记录会保留。";
@@ -402,7 +472,11 @@ export function studyPanel({
             types[d.payload.kind] +
             "草稿 · " +
             new Date(d.updated).toLocaleString(),
-          () => open(d.payload, d),
+          async () => {
+            if (d.payload.kind === "relation")
+              await space.show(d.payload.fromNoteId);
+            if (!signal.aborted) open(d.payload, d);
+          },
         );
         button(row, "丢弃", () => {
           if (confirm("丢弃这份本地草稿？")) {
@@ -500,23 +574,29 @@ export function studyPanel({
       remove(card, "annotation", a);
     }
     element("h4", list, "全部笔记 · " + data.notes.length);
-    for (const n of data.notes) {
-      const card = element("article", list);
-      card.className = "note-card";
-      element("strong", card, (n.favorite ? "★ " : "") + title(n));
-      element("div", card).innerHTML = markdown(n.body);
-      for (const tag of data.tags.filter((t) => n.tags.includes(t.id)))
-        element("small", card, "#" + tag.name + " ");
-      button(card, "编辑笔记", () =>
-        open(
-          change("note", n, "save", {
-            title: n.title,
-            body: n.body,
-            favorite: n.favorite,
-            tags: n.tags,
-          }),
-        ),
-      );
+    for (const n of data.notes) noteCard(list, n);
+    draw();
+    space.render();
+  }
+  function noteCard(parent, n) {
+    const card = element("article", parent);
+    card.className = "note-card";
+    element("strong", card, (n.favorite ? "★ " : "") + title(n));
+    element("div", card).innerHTML = markdown(n.body);
+    for (const tag of data.tags.filter((t) => n.tags.includes(t.id)))
+      element("small", card, "#" + tag.name + " ");
+    button(card, "编辑笔记", () =>
+      open(
+        change("note", n, "save", {
+          title: n.title,
+          body: n.body,
+          favorite: n.favorite,
+          tags: n.tags,
+        }),
+      ),
+    );
+    if (parent === list) button(card, "查看关联", () => space.show(n.id));
+    if (parent === list)
       button(card, "追加选区", () => {
         const source = currentSource();
         const duplicate = n.references.some(
@@ -530,64 +610,77 @@ export function studyPanel({
           change("note", n, "append", { source, confirmDuplicate: duplicate }),
         );
       });
-      remove(card, "note", n);
-      n.references.forEach((r, i) => {
-        const key = { referenceId: r.id, referenceRevision: r.revision };
-        const quote = element("blockquote", card, r.anchor.quoteSnapshot);
-        if (["unavailable", "deleted"].includes(r.target.resolutionState))
-          element(
-            "small",
-            quote,
-            r.source +
-              (r.target.resolutionState === "deleted"
-                ? " · 来源已永久删除"
-                : " · 来源在回收站"),
-          );
-        else
-          button(
-            quote,
-            r.source +
-              " · " +
-              (r.target.resolutionState === "exact"
-                ? "回到原文"
-                : r.target.resolutionState),
-            () => jump(r),
-          );
-        element("div", card).innerHTML = markdown(r.reflection);
-        button(card, "编辑思考", () =>
-          open(
-            change("note", n, "reference", {
-              ...key,
-              reflection: r.reflection,
-            }),
-          ),
+    remove(card, "note", n);
+    n.references.forEach((r, i) => {
+      const key = { referenceId: r.id, referenceRevision: r.revision };
+      const quote = element("blockquote", card, r.anchor.quoteSnapshot);
+      if (["unavailable", "deleted"].includes(r.target.resolutionState))
+        element(
+          "small",
+          quote,
+          r.source +
+            (r.target.resolutionState === "deleted"
+              ? " · 来源已永久删除"
+              : " · 来源在回收站"),
         );
-        if (i)
-          button(card, "上移", () => {
-            const order = n.references.map((v) => v.id);
-            [order[i - 1], order[i]] = [order[i], order[i - 1]];
-            return commit(change("note", n, "order", { order }));
-          });
-        button(card, "修复引用", () => repair(r, "note", n));
-        button(card, "移除引用", () => {
-          const thought =
-            r.reflection.trim() &&
-            confirm("将引用思考保留到正文？取消后可选择放弃思考。")
-              ? "keep"
-              : "discard";
-          if (
-            confirm(
-              "移除这条引用" +
-                (thought === "discard" && r.reflection ? "及思考" : "") +
-                "？",
-            )
-          )
-            return commit(change("note", n, "remove", { ...key, thought }));
+      else
+        button(
+          quote,
+          r.source +
+            " · " +
+            (r.target.resolutionState === "exact"
+              ? "回到原文"
+              : r.target.resolutionState),
+          () => jump(r),
+        );
+      element("div", card).innerHTML = markdown(r.reflection);
+      button(card, "编辑思考", () =>
+        open(
+          change("note", n, "reference", {
+            ...key,
+            reflection: r.reflection,
+          }),
+        ),
+      );
+      if (i)
+        button(card, "上移", () => {
+          const order = n.references.map((v) => v.id);
+          [order[i - 1], order[i]] = [order[i], order[i - 1]];
+          return commit(change("note", n, "order", { order }));
         });
+      button(card, "修复引用", () => repair(r, "note", n));
+      button(card, "移除引用", () => {
+        const thought =
+          r.reflection.trim() &&
+          confirm("将引用思考保留到正文？取消后可选择放弃思考。")
+            ? "keep"
+            : "discard";
+        if (
+          confirm(
+            "移除这条引用" +
+              (thought === "discard" && r.reflection ? "及思考" : "") +
+              "？",
+          )
+        )
+          return commit(change("note", n, "remove", { ...key, thought }));
       });
-    }
-    draw();
+    });
   }
+  const space = knowledgeSpace({
+    signal,
+    button,
+    element,
+    open,
+    change,
+    remove,
+    refresh,
+    editor,
+    notice,
+    toolbar,
+    title,
+    noteCard,
+    read: () => data,
+  });
   button(toolbar, "新建笔记", () => open(change("note")));
   button(toolbar, "刷新", refresh);
   const toggle = button(toolbar, "隐藏引用提示", () => {

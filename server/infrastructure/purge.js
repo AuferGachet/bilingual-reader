@@ -22,7 +22,7 @@ export function erase(db, { owner, kind, id }) {
     run("DELETE FROM note_references WHERE owner=? AND note=?", id);
     for (const row of rows)
       run("DELETE FROM study_anchors WHERE owner=? AND id=?", row.id);
-    // B4: remove only edges incident on this owner + note here.
+    // Both owner-scoped endpoint foreign keys cascade incident edges.
     run("DELETE FROM notes WHERE owner=? AND id=?", id);
     return;
   }
@@ -121,6 +121,20 @@ function replayDeletion(db, row, unsafe) {
     case "document":
     case "note":
       erase(db, row);
+      break;
+    case "relation":
+      run("DELETE FROM note_relations WHERE owner=? AND id=?", id);
+      break;
+    case "relationType":
+      if (
+        db
+          .prepare("SELECT 1 FROM note_relations WHERE owner=? AND typeId=?")
+          .get(owner, id)
+      )
+        throw Error(
+          "Unsafe restore: deleted type still referenced, supply a newer snapshot",
+        );
+      run("DELETE FROM relation_types WHERE owner=? AND id=?", id);
       break;
     case "annotation":
       run("DELETE FROM annotations WHERE owner=? AND id=?", id);
