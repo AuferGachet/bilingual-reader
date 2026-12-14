@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 
 // Append only. Hash the exact SQL bytes, including whitespace.
@@ -16,6 +17,10 @@ const migrations = [
     created_at TEXT NOT NULL,
     PRIMARY KEY (owner_id, operation_id)
   ) STRICT, WITHOUT ROWID;`,
+  readFileSync(new URL("./003-reader.sql", import.meta.url), "utf8").replaceAll(
+    "\r\n",
+    "\n",
+  ),
 ].map((sql, index) => ({
   version: index + 1,
   sql,

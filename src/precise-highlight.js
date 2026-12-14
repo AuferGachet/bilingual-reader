@@ -109,6 +109,7 @@ export function lineAt(pane, event) {
 export function mappedRanges(pane, id, source, alignment, start, end) {
   const flat = flatText(pane, id),
     map = renderedOffsets(source, flat.text);
+  if (flat.text === source) return overlappingUnits(alignment, start, end);
   const raw = map.slice(start, end).filter(Number.isInteger);
   if (!raw.length) return [];
   return overlappingUnits(alignment, raw[0], raw.at(-1) + 1);
@@ -116,6 +117,7 @@ export function mappedRanges(pane, id, source, alignment, start, end) {
 export function rawRange(pane, id, raw, start, end) {
   const flat = flatText(pane, id),
     map = renderedOffsets(raw, flat.text);
+  if (flat.text === raw) return textRange(flat, start, end);
   const indices = [];
   map.forEach((v, i) => {
     if (v !== null && v >= start && v < end) indices.push(i);

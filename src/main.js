@@ -1,3 +1,10 @@
+import {
+  mountReader,
+  parseFile,
+  uniqueQuote,
+  translationRequest,
+} from "./versioned-reader.js";
+import { hash } from "./snapshot.js";
 import "./style.css";
 import {
   flatText,
@@ -12,13 +19,21 @@ import {
 import { demo, demoZh } from "./examples.js";
 import { marked } from "marked";
 import DOMPurify from "dompurify";
-import * as pdfjs from "pdfjs-dist";
-import worker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
+import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
+import worker from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
 import { markdownSegments, pdfSegments, mappedScroll } from "./segments.js";
 pdfjs.GlobalWorkerOptions.workerSrc = worker;
 const $ = (s) => document.querySelector(s),
   left = $("#original"),
   right = $("#translated");
+let isolated = false,
+  readerSession = null,
+  language = "zh-CN";
+function detachReader() {
+  readerSession?.abort();
+  readerSession = null;
+  $("#quote-note").hidden = $("#annotate").hidden = false;
+}
 let user = null,
   currentDoc = null,
   notes = [],
@@ -28,7 +43,7 @@ let user = null,
   libraryMode = "mine",
   libraryDocs = [];
 let segments = [],
-  pdf = null,
+  pdfTask = null,
   controller = null,
   busy = false,
   selected = [],
@@ -48,15 +63,27 @@ function block(segment, translation = false) {
     const tag = document.createElement("small");
     tag.textContent = `${String(segments.indexOf(segment) + 1).padStart(2, "0")} / 对应段落`;
     e.append(tag);
+    if (segment.partial) tag.textContent += " · 选区译文";
     const content = document.createElement("div");
     content.className = "content";
-    if (segment.translation)
+    if (segment.sourceHash && segment.translation) {
+      content.style.whiteSpace = "pre-wrap";
+      content.textContent = segment.translation;
+    } else if (segment.translation)
       content.innerHTML = safe(marked.parse(segment.translation));
     else {
-      content.textContent = "等待翻译…";
+      content.textContent = segment.stale
+        ? "旧版译文已失效，请重新翻译。"
+        : "等待翻译…";
       e.classList.add("pending");
     }
     e.append(content);
+  } else if (segment.sourceHash) {
+    if (segment.html) e.innerHTML = safe(segment.html.trim());
+    if (!segment.html || (segment.reliable && e.textContent !== segment.text)) {
+      e.style.whiteSpace = "pre-wrap";
+      e.textContent = segment.text;
+    }
   } else e.innerHTML = safe(segment.html || marked.parse(segment.text));
   return e;
 }
@@ -77,6 +104,9 @@ function drawTranslations() {
 }
 function setBusy(value) {
   busy = value;
+  document
+    .querySelectorAll(".view-controls button,.view-controls select")
+    .forEach((el) => (el.disabled = value));
   $("#file").disabled = value;
   $("#translate").disabled = value;
   $("#stop").hidden = !value;
@@ -282,13 +312,14 @@ $("#file").addEventListener("change", async (e) => {
     return;
   }
   setBusy(true);
+  detachReader();
   currentDoc = null;
   notes = [];
   quoteDraft = null;
   closeEditor();
   renderNotes();
   try {
-    await renderFile(file, file.name);
+    if (!isolated) await renderFile(file, file.name);
     const content = await new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => resolve(reader.result.split(",")[1]);
@@ -296,6 +327,20 @@ $("#file").addEventListener("change", async (e) => {
       reader.readAsDataURL(file);
     });
     status("正在保存到你的文档库…");
+    if (isolated) {
+      const snapshot = await parseFile(file, file.name, pdfjs);
+      const result = await api("/v2/documents", {
+        method: "POST",
+        body: {
+          operationId: crypto.randomUUID(),
+          name: file.name,
+          content,
+          snapshot,
+        },
+      });
+      await openVersion(result.id);
+      return;
+    }
     const result = await api("/documents", {
       method: "POST",
       body: {
@@ -318,9 +363,9 @@ $("#file").addEventListener("change", async (e) => {
   }
 });
 async function renderFile(file, name) {
-  if (pdf) {
-    await pdf.destroy();
-    pdf = null;
+  if (pdfTask) {
+    await pdfTask.destroy();
+    pdfTask = null;
   }
   if (name.toLowerCase().endsWith(".pdf")) await openPDF(file);
   else {
@@ -331,9 +376,10 @@ async function renderFile(file, name) {
   $("#title").textContent = name;
   $("#progress").textContent = "段落对齐 · 双向联动";
 }
-async function openPDF(file) {
+async function openPDF(file, parse) {
   const data = new Uint8Array(await file.arrayBuffer());
-  pdf = await pdfjs.getDocument({ data, isEvalSupported: false }).promise;
+  pdfTask = pdfjs.getDocument({ data, isEvalSupported: false });
+  const pdf = await pdfTask.promise;
   if (pdf.numPages > 80) throw Error("当前支持最多 80 页，请拆分 PDF 后打开。");
   segments = [];
   preciseSelection = [];
@@ -349,7 +395,33 @@ async function openPDF(file) {
       width = Math.max(120, left.clientWidth - (innerWidth < 760 ? 10 : 36)),
       viewport = page.getViewport({ scale: width / base.width });
     const content = await page.getTextContent();
-    const groups = pdfSegments(content.items, n);
+    const groups = parse
+      ? parse.segments.filter((s) => s.page === n)
+      : pdfSegments(content.items, n);
+    if (parse) {
+      // Reuse stored groups and offsets. Only verify the rendered text layer.
+      const mapped = groups.flatMap((g) => g.mapping);
+      const verified =
+        parse.parserVersion === pdfjs.version &&
+        pdf.numPages === parse.pageCount &&
+        mapped.length ===
+          content.items.filter((item) => item.str?.length).length &&
+        mapped.every((m) => {
+          const item = content.items[m.index];
+          return (
+            item?.str === m.str &&
+            item.dir === m.dir &&
+            item.width === m.width &&
+            item.height === m.height &&
+            !!item.hasEOL === m.hasEOL &&
+            item.transform.every((value, i) => value === m.transform[i])
+          );
+        });
+      for (const g of groups) {
+        g.reliable = g.reliable && verified;
+        g.indices = verified ? g.mapping.map((m) => m.index) : [];
+      }
+    }
     segments.push(...groups);
     const wrap = document.createElement("div");
     wrap.className = "pdf-page";
@@ -390,7 +462,19 @@ async function openPDF(file) {
       .filter((v) => v !== null);
     textLayer.textDivs.forEach((div, i) => {
       const group = groups.find((g) => g.indices.includes(indices[i]));
-      if (group) div.dataset.block = group.id;
+      if (group) {
+        div.dataset.block = group.id;
+        if (parse) {
+          const j = group.indices.indexOf(indices[i]),
+            m = group.mapping[j],
+            next = group.mapping[j + 1];
+          if (div.textContent !== m.str) group.reliable = false;
+          if (next)
+            div.append(
+              document.createTextNode(group.text.slice(m.end, next.start)),
+            );
+        }
+      }
     });
   }
   drawTranslations();
@@ -468,28 +552,47 @@ $("#translate").onclick = async () => {
     return;
   }
   if (!segments.length) return;
+  if (
+    currentDoc.activeParseId &&
+    !confirm(
+      "使用 " + config.model + " 翻译全文中未完成的段落至 " + language + "？",
+    )
+  )
+    return;
   setBusy(true);
   controller = new AbortController();
   let done = segments.filter(
-    (s) => s.translation && (s.alignment?.length || s.literal),
+    (s) => !s.partial && s.translation && (s.alignment?.length || s.literal),
   ).length;
   try {
     for (const s of segments) {
-      if (s.translation && (s.alignment?.length || s.literal)) continue;
+      if (
+        (!s.partial && s.translation && (s.alignment?.length || s.literal)) ||
+        !s.text.trim()
+      )
+        continue;
       status(`正在翻译第 ${++done} / ${segments.length} 段…`);
       const response = await fetch(
-        `./api/documents/${currentDoc.id}/translate`,
+        currentDoc.activeParseId
+          ? "./api/v2/documents/" + currentDoc.id + "/translations"
+          : "./api/documents/" + currentDoc.id + "/translate",
         {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
           },
-          body: JSON.stringify({ blockId: s.id }),
+          body: JSON.stringify(
+            currentDoc.activeParseId
+              ? translationRequest(currentDoc.activeParseId, s, language)
+              : { blockId: s.id },
+          ),
           signal: controller.signal,
         },
       );
       const result = await response.json();
       if (!response.ok) throw Error(result.error || "翻译失败");
+      if (currentDoc.activeParseId) currentDoc.translations.push(result);
+      s.partial = false;
       s.translation = result.translation;
       s.alignment = result.alignment;
       const old = right.querySelector(`[data-block="${s.id}"]`);
@@ -502,7 +605,7 @@ $("#translate").onclick = async () => {
   } catch (e) {
     status(
       e.name === "AbortError"
-        ? "已停止，已完成的译文已保留；再次点击可继续。"
+        ? "已停止接收，已保存的译文保留。上游可能仍在执行或计费。"
         : e.message + " 已完成的译文已保留，可重试。",
     );
   } finally {
@@ -512,7 +615,10 @@ $("#translate").onclick = async () => {
 };
 $("#export").onclick = () => {
   const content = segments
-      .map((s) => `${s.text}\n\n${s.translation || "（此段尚未翻译）"}\n\n---`)
+      .map(
+        (s) =>
+          `${s.text}\n\n${(s.partial ? "（选区译文）" : "") + (s.translation || (s.stale ? "（旧版译文已失效）" : "（此段尚未翻译）"))}\n\n---`,
+      )
       .join("\n\n"),
     url = URL.createObjectURL(
       new Blob([content], { type: "text/markdown;charset=utf-8" }),
@@ -618,7 +724,7 @@ async function showLibrary(mode = "mine") {
     libraryDocs =
       mode === "mine"
         ? user
-          ? (await api("/documents")).documents
+          ? (await api(isolated ? "/v2/documents" : "/documents")).documents
           : []
         : (await api("/public")).documents;
     drawLibrary();
@@ -683,7 +789,9 @@ async function loadDocument(id) {
   setBusy(true);
   status("正在打开文档与笔记…");
   try {
+    if (isolated && !id.startsWith("example-")) return await openVersion(id);
     const data = await api("/documents/" + id);
+    detachReader();
     const response = await fetch(`./api/documents/${id}/file`);
     if (!response.ok) throw Error("原文件无法读取");
     currentDoc = null;
@@ -693,7 +801,11 @@ async function loadDocument(id) {
     renderNotes();
     await renderFile(await response.blob(), data.document.name);
     currentDoc = data.document;
-    if (user) localStorage.setItem("reader:last:" + user.id, currentDoc.id);
+    if (user)
+      localStorage.setItem(
+        (isolated ? "reader:b1:" : "reader:last:") + user.id,
+        currentDoc.id,
+      );
     notes = data.notes;
     const defaults = new Map(
       data.document.segments.map((s) => [s.id, s.translation]),
@@ -737,7 +849,7 @@ function fitPDF() {
   });
 }
 new ResizeObserver(() => {
-  if (pdf && !busy) fitPDF();
+  if (pdfTask && !busy) fitPDF();
 }).observe(left);
 function updateColumns() {
   const showNotes = $("#show-notes").checked;
@@ -763,7 +875,7 @@ function applyAnnotations() {
   if ($("#show-annotations").checked) {
     for (const n of notes.filter((n) => n.kind === "annotation")) {
       const flat = flatText(left, n.blockId),
-        start = flat.text.indexOf(n.quote);
+        start = uniqueQuote(flat.text, n.quote);
       if (start >= 0)
         ranges.push(textRange(flat, start, start + n.quote.length));
     }
@@ -772,7 +884,11 @@ function applyAnnotations() {
 }
 function jumpTo(n) {
   const flat = flatText(left, n.blockId),
-    start = flat.text.indexOf(n.quote);
+    start = uniqueQuote(flat.text, n.quote);
+  if (start === -1 && flat.text.includes(n.quote)) {
+    status("旧引用有多处匹配，无法确定原位置。");
+    return;
+  }
   if (start >= 0) {
     preciseSelection = [{ id: n.blockId, start, end: start + n.quote.length }];
     activePane = left;
@@ -944,11 +1060,17 @@ window.addEventListener("beforeunload", (e) => {
 });
 (async () => {
   try {
-    user = (await api("/session")).user;
+    const session = await api("/session");
+    isolated =
+      session.isolatedReader === true &&
+      !new URLSearchParams(location.search).has("legacy");
+    user = session.user;
     updateAccount();
     await loadDocument(
       user
-        ? localStorage.getItem("reader:last:" + user.id) || "example-md"
+        ? localStorage.getItem(
+            (isolated ? "reader:b1:" : "reader:last:") + user.id,
+          ) || "example-md"
         : "example-md",
     );
   } catch (e) {
@@ -956,3 +1078,166 @@ window.addEventListener("beforeunload", (e) => {
     renderNotes();
   }
 })();
+
+async function openVersion(id) {
+  const path = "/v2/documents/" + id;
+  const {
+    document: doc,
+    parse,
+    translations,
+    position,
+    staleKeys,
+  } = await api(path);
+  const original = async () => {
+    const r = await fetch("./api" + path + "/file");
+    if (!r.ok) throw Error("无法读取原件");
+    const file = await r.blob();
+    if ((await hash(await file.arrayBuffer())) !== doc.sha256)
+      throw Error("原件版本不一致");
+    return file;
+  };
+  detachReader();
+  currentDoc = null;
+  readerSession = new AbortController();
+  const signal = readerSession.signal;
+  notes = [];
+  quoteDraft = null;
+  preciseSelection = [];
+  closeEditor();
+  renderNotes();
+  applyAnnotations();
+  $("#quote-note").hidden = $("#annotate").hidden = true;
+  if (pdfTask) {
+    await pdfTask.destroy();
+    pdfTask = null;
+  }
+  if (doc.type === "pdf") await openPDF(await original(), parse);
+  else {
+    left.classList.remove("pdf");
+    paint("reader-source", []);
+    segments = parse.segments;
+    left.replaceChildren(...segments.map((s) => block(s)));
+    left.scrollTop = right.scrollTop = 0;
+  }
+  currentDoc = { ...doc, translations };
+  language = "zh-CN";
+  localStorage.setItem("reader:b1:" + user.id, id);
+  $("#title").textContent = doc.name;
+  $("#meta").textContent = "隔离文档 · 版本 " + doc.revision;
+  const changeLanguage = (lang) => {
+    if (busy && lang !== language) return;
+    language = lang;
+    for (const s of segments) {
+      const candidates = translations.filter(
+        (t) =>
+          !t.stale &&
+          t.targetLanguage === lang &&
+          t.segmentKey === s.id &&
+          t.sourceHash === s.sourceHash,
+      );
+      const valid = candidates.findLast((t) => !t.range) ?? candidates.at(-1);
+      s.partial = !!valid?.range;
+      s.translation = valid?.translation || (s.literal ? s.text : null);
+      s.alignment = valid?.alignment || [];
+      s.stale = staleKeys.some((k) => k.key === s.id && k.language === lang);
+    }
+    drawTranslations();
+  };
+  changeLanguage(language);
+  status(
+    !segments.length
+      ? "无可靠文字层，仅支持按页阅读。"
+      : segments.some((s) => !s.reliable)
+        ? "部分内容只能定位到段落或页面。"
+        : "已加载保存的解析快照。",
+  );
+  await mountReader({
+    api,
+    left,
+    parse,
+    position,
+    status,
+    signal,
+    changeLanguage,
+    selection: () => preciseSelection,
+    select: (values) => {
+      preciseSelection = values;
+      activePane = left;
+      highlight(
+        values.map((x) => x.id),
+        true,
+      );
+    },
+    async reparse() {
+      if (busy) return;
+      setBusy(true);
+      try {
+        const snapshot = await parseFile(await original(), doc.name, pdfjs);
+        await api(path + "/parse-versions", {
+          method: "POST",
+          body: {
+            parseId: parse.id,
+            revision: doc.revision,
+            snapshot,
+            operationId: crypto.randomUUID(),
+          },
+        });
+        await openVersion(id);
+      } finally {
+        setBusy(false);
+      }
+    },
+    async translateSelection(ranges) {
+      if (busy) return;
+      await readConfig();
+      if (!config.configured) {
+        $("#settings").click();
+        return;
+      }
+      if (
+        signal.aborted ||
+        !confirm(
+          "只将所选 " +
+            ranges.length +
+            " 段文字发送给 " +
+            config.model +
+            " 翻译至 " +
+            language +
+            "？",
+        )
+      )
+        return;
+      setBusy(true);
+      controller = new AbortController();
+      try {
+        for (const range of ranges) {
+          const s = segments.find((s) => s.id === range.segmentKey);
+          const result = await api(path + "/translations", {
+            method: "POST",
+            signal: controller.signal,
+            body: translationRequest(parse.id, s, language, range),
+          });
+          translations.push(result);
+          s.translation = result.translation;
+          s.alignment = result.alignment;
+          s.partial = true;
+          right
+            .querySelector('[data-block="' + s.id + '"]')
+            .replaceWith(block(s, true));
+        }
+        highlight(
+          ranges.map((r) => r.segmentKey),
+          true,
+        );
+        status("仅翻译选区，未覆盖已保存的整段译文。");
+      } catch (e) {
+        throw e.name === "AbortError"
+          ? Error("已停止接收，上游可能仍在执行或计费。")
+          : e;
+      } finally {
+        controller = null;
+        setBusy(false);
+      }
+    },
+  });
+}
