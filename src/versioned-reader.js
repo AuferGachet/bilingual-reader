@@ -87,6 +87,7 @@ export function readingSession({
 }) {
   const path = "/v2/reading-positions/" + parse.documentId;
   let revision = position?.revision ?? 0,
+    epoch = 0,
     preview = null,
     timer,
     scrollIntent = false,
@@ -106,7 +107,17 @@ export function readingSession({
   }
   const segments = new Map(parse.segments.map((s) => [s.id, s]));
   function jump(target) {
-    if (!target) return;
+    if (signal.aborted || !target) return;
+    if (
+      target.resolutionState === "degraded" &&
+      segments.has(target.segmentHint)
+    ) {
+      left
+        .querySelector('[data-block="' + target.segmentHint + '"]')
+        ?.scrollIntoView({ block: "start" });
+      status("仅恢复到原段落，无法验证文字位置。");
+      return;
+    }
     if (target.resolutionState === "degraded" && target.pageHint) {
       left
         .querySelector('[data-page="' + target.pageHint + '"]')
@@ -150,9 +161,19 @@ export function readingSession({
   function save(anchor) {
     if (preview !== null || signal.aborted) return;
     paintPosition(anchor.ranges || []);
+    const pendingEpoch = epoch;
     queue = queue
       .then(async () => {
+        if (signal.aborted || pendingEpoch !== epoch) return;
+        if (revision === null) {
+          const latest = await api(path, { signal });
+          signal.throwIfAborted();
+          if (!Number.isSafeInteger(latest?.revision))
+            throw Error("请重新打开文档确认位置");
+          revision = latest.revision;
+        }
         const result = await api(path, {
+          signal,
           method: "PUT",
           body: {
             ...anchor,
@@ -164,8 +185,22 @@ export function readingSession({
         revision = result.revision;
       })
       .catch((e) => {
-        if (!signal.aborted) status("阅读位置未同步：" + e.message);
+        if (signal.aborted) return;
+        if (e.status === 409) {
+          // Discard inputs queued before the conflict. Only fresh intent can rebase.
+          epoch++;
+          clearTimeout(timer);
+          scrollIntent = false;
+          revision = null;
+        }
+        status("阅读位置未同步：" + e.message);
       });
+    return queue;
+  }
+  function paragraph(id) {
+    if (parse.parserName !== "marked" || !segments.has(id)) return;
+    status("只能保存到段落，无法验证文字位置。");
+    return save({ parseId: parse.id, segmentHint: id });
   }
   function follow() {
     if (!scrollIntent || preview !== null || signal.aborted) return;
@@ -204,6 +239,7 @@ export function readingSession({
       }
     }
     if (page) save({ parseId: parse.id, pageHint: Number(page.dataset.page) });
+    else paragraph(seg?.id);
   }
   for (const type of ["wheel", "touchmove", "keydown"])
     left.addEventListener(
@@ -248,12 +284,13 @@ export function readingSession({
       if (!line || !segments.get(line.id)?.reliable) {
         if (page)
           save({ parseId: parse.id, pageHint: Number(page.dataset.page) });
+        else paragraph(e.target.closest("[data-block]")?.dataset.block);
         return;
       }
       try {
         save(selectedAnchor(parse, [line], left));
       } catch (err) {
-        status(err.message);
+        if (!paragraph(line.id)) status(err.message);
       }
     },
     { signal },
@@ -275,7 +312,14 @@ export function readingSession({
       preview = null;
       clearTimeout(timer);
       scrollIntent = false;
-      save(selectedAnchor(parse, selection, left));
+      const s = selection.length === 1 && segments.get(selection[0].id);
+      if (
+        s &&
+        parse.parserName === "marked" &&
+        (!s.reliable || flatText(left, s.id).text !== s.text)
+      )
+        return paragraph(s.id);
+      return save(selectedAnchor(parse, selection, left));
     },
     preview(target) {
       clearTimeout(timer);
@@ -414,4 +458,38 @@ export async function mountReader({
   }
   reader.restore();
   await list();
+}
+
+export function bilingualMarkdown(segments) {
+  return segments
+    .map(
+      (s) =>
+        `${s.text}\n\n${(s.partial ? "（选区译文）" : "") + (s.translation || (s.stale ? "（旧版译文已失效）" : "（此段尚未翻译）"))}\n\n---`,
+    )
+    .join("\n\n");
+}
+
+// Use the same projection for live results, language changes and reopening.
+export function displayTranslation(segment, records, parseId, language) {
+  const ranges = new Map();
+  let full;
+  for (const t of records) {
+    if (
+      t.stale ||
+      t.parseId !== parseId ||
+      t.alignmentSpecVersion !== alignmentSpecVersion ||
+      t.targetLanguage !== language ||
+      t.segmentKey !== segment.id ||
+      t.sourceHash !== segment.sourceHash
+    )
+      continue;
+    if (t.range) ranges.set(t.range.start + ":" + t.range.end, t);
+    else full = t;
+  }
+  const valid = full ?? [...ranges.values()].at(-1);
+  segment.partial = !!valid?.range;
+  segment.translation =
+    valid?.translation || (segment.literal ? segment.text : null);
+  segment.alignment = valid?.alignment || [];
+  segment.otherRanges = [...ranges.values()].filter((t) => t !== valid);
 }

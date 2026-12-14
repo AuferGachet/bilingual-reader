@@ -10,7 +10,13 @@ import { openIsolatedDatabase } from "../server/infrastructure/db/connection.js"
 import { documentRepository } from "../server/infrastructure/repositories/documents.js";
 import { anchorFor, resolveAnchor } from "../server/domain/anchors.js";
 import { specs, snapshot, textParse, pdfPage } from "../src/snapshot.js";
-import { translationRequest, uniqueQuote } from "../src/versioned-reader.js";
+import {
+  readingSession,
+  displayTranslation,
+  bilingualMarkdown,
+  translationRequest,
+  uniqueQuote,
+} from "../src/versioned-reader.js";
 import { alignedResult, sourceUnits } from "../alignment.mjs";
 import { createServer } from "../server.mjs";
 
@@ -435,6 +441,13 @@ test("v2 HTTP uploads, private access, snapshot and range validation, positions 
   };
   const input = await upload();
   await send("documents", "GET", undefined, null, 401);
+  const switched = await fetch(url + "documents", {
+    method: "POST",
+    headers: { actor: bob, "X-Reader-Account": alice },
+    body: JSON.stringify(input),
+  });
+  assert.equal(switched.status, 401);
+  assert.deepEqual(bind(bob).list(), []);
   await send("documents", "POST", { ...input, ownerId: bob }, alice, 400);
   const { id } = await send("documents", "POST", input, alice, 201);
   const path = "documents/" + id;
@@ -480,4 +493,114 @@ test("v2 HTTP uploads, private access, snapshot and range validation, positions 
   );
   assert.equal((await send(path)).parse.id, newer.id);
   assert.deepEqual((await send(path)).translations, []);
+});
+
+test("position conflicts discard queued writes and recover on new reading intent only", async (t) => {
+  const { a } = fixture(t),
+    { id } = a.upload(await upload("> first\n\n> second")),
+    parse = a.version(id);
+  const ctrl = new AbortController(),
+    left = new EventTarget(),
+    calls = [],
+    messages = [];
+  const api = async (_, { body, signal }) => {
+    assert.equal(signal, ctrl.signal);
+    calls.push(body?.revision ?? "GET");
+    return body ? a.savePosition(id, body) : a.position(id);
+  };
+  const opts = {
+    left,
+    api,
+    parse,
+    signal: ctrl.signal,
+    status: (m) => messages.push(m),
+  };
+  const reader = readingSession(opts);
+  const remote = {
+    parseId: parse.id,
+    segmentHint: "s1",
+    intent: "reading",
+    revision: 0,
+    operationId: crypto.randomUUID(),
+  };
+  a.savePosition(id, remote);
+  reader.mark([{ id: "s0" }]);
+  await reader.mark([{ id: "s0" }]);
+  assert.deepEqual(calls, [0]);
+  assert.equal(a.position(id).anchor.segmentHint, "s1");
+  await reader.mark([{ id: "s0" }]);
+  assert.deepEqual(calls, [0, "GET", 1]);
+  const position = a.position(id);
+  assert.deepEqual(position.target, {
+    resolutionState: "degraded",
+    segmentHint: "s0",
+  });
+  assert.equal(position.revision, 2);
+  assert.equal(
+    resolveAnchor(position.anchor, { ...parse, id: "changed" }).resolutionState,
+    "unresolved",
+  );
+  assert.throws(
+    () =>
+      a.savePosition(id, {
+        ...remote,
+        revision: 2,
+        operationId: "bad-segment",
+        segmentHint: "missing",
+      }),
+    { status: 400 },
+  );
+  assert.throws(
+    () => a.saveAnchor(id, { ...remote, operationId: "no-quote" }),
+    { status: 400 },
+  );
+  let jumped;
+  left.querySelector = (selector) => ({
+    scrollIntoView() {
+      jumped = selector;
+    },
+  });
+  readingSession({ ...opts, position }).restore();
+  assert.equal(jumped, '[data-block="s0"]');
+  assert.match(messages.at(-1), /仅恢复到原段落/);
+  const queued = reader.mark([{ id: "s1" }]);
+  ctrl.abort();
+  await queued;
+  assert.deepEqual(calls, [0, "GET", 1]);
+});
+test("whole translation, range, language switch, export and reopen keep distinct alignment", async (t) => {
+  const { a } = fixture(t),
+    { id } = a.upload(await upload("First. Second.")),
+    p = a.version(id),
+    s = p.segments[0];
+  const full = await a.translate(
+    id,
+    translationRequest(p.id, s, "zh-CN"),
+    answer,
+  );
+  const records = [full];
+  displayTranslation(s, records, p.id, "zh-CN");
+  const before = bilingualMarkdown([s]);
+  const partial = await a.translate(
+    id,
+    translationRequest(p.id, s, "zh-CN", range(s, 7, 14)),
+    (text) => answer(text, "scope"),
+  );
+  records.push(partial);
+  const check = (segment, rows) => {
+    displayTranslation(segment, rows, p.id, "zh-CN");
+    assert.equal(segment.translation, full.translation);
+    assert.deepEqual(segment.alignment, full.alignment);
+    assert.equal(segment.partial, false);
+    assert.equal(segment.otherRanges[0].translation, partial.translation);
+    assert.equal(segment.otherRanges[0].alignment[0].sourceStart, 7);
+    assert.equal(bilingualMarkdown([segment]), before);
+  };
+  check(s, records);
+  displayTranslation(s, records, p.id, "en");
+  assert.equal(s.translation, null);
+  assert.deepEqual(s.otherRanges, []);
+  assert.ok(!bilingualMarkdown([s]).includes(full.translation));
+  check(s, records);
+  check(a.version(id).segments[0], a.translations(id));
 });

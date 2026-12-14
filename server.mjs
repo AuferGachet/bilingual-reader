@@ -141,6 +141,10 @@ export function createServer(options = {}) {
             user,
             ...(options.reader ? { isolatedReader: true } : {}),
           });
+        // A shared login cookie may have changed in another tab.
+        const expected = req.headers["x-reader-account"];
+        if (expected && expected !== user?.id)
+          fail(401, "账号已切换，请重新登录");
         if (route === "/reader/api/public" && req.method === "GET")
           return json(200, {
             documents: store.publicDocs().map(({ segments, ...d }) => ({

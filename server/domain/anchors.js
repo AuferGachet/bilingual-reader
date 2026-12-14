@@ -111,8 +111,34 @@ export function anchorFor(parse, input) {
   };
 }
 
+// Paragraph hints are for reading progress only, never for quoted text.
+export function positionFor(parse, input) {
+  if (input.segmentHint === undefined) return anchorFor(parse, input);
+  if (input.parseId !== parse.id) fail(409, "解析版本已变化");
+  if (
+    parse.parserName !== "marked" ||
+    input.ranges !== undefined ||
+    input.pageHint !== undefined ||
+    input.quoteSnapshot !== undefined ||
+    !parse.segments.some((s) => s.id === input.segmentHint)
+  )
+    fail(400, "段落位置无效");
+  return {
+    parseId: parse.id,
+    segmentHint: input.segmentHint,
+    ranges: [],
+    quoteSnapshot: "",
+    resolutionState: "degraded",
+  };
+}
+
 export function resolveAnchor(anchor, parse, status = "active") {
   if (status !== "active") return { resolutionState: status };
+  if (anchor.segmentHint !== undefined)
+    return parse.id === anchor.parseId &&
+      parse.segments.some((s) => s.id === anchor.segmentHint)
+      ? { resolutionState: "degraded", segmentHint: anchor.segmentHint }
+      : { resolutionState: "unresolved" };
   const degraded = { resolutionState: "degraded", pageHint: anchor.pageHint };
   if (!anchor.ranges.length)
     return anchor.pageHint <= parse.pageCount

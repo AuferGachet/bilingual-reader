@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fail } from "../../../store.mjs";
-import { anchorFor, resolveAnchor } from "../../domain/anchors.js";
+import { anchorFor, positionFor, resolveAnchor } from "../../domain/anchors.js";
 import { digest, validateSnapshot } from "../../domain/snapshot.js";
 import { translationsFor } from "./translations.js";
 
@@ -274,7 +274,7 @@ export function documentRepository({ db, directory }) {
       if (input.intent !== "reading") fail(400, "预览不保存阅读位置");
       return operation("position", id, input).commit(() => {
         active(id, input.parseId);
-        const anchor = anchorFor(version(id), input);
+        const anchor = positionFor(version(id), input);
         const old = get(
           "SELECT revision FROM reading_positions WHERE owner=? AND doc=?",
           id,
