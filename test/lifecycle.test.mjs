@@ -470,3 +470,175 @@ test("HTTP lifecycle and export enforce identity, trash visibility, public prote
   );
   assert.equal((await (await api("trash", bob)).json()).length, 0);
 });
+
+function removeRef(n, thought = "keep") {
+  const ref = n.references[0];
+  return create("note", {
+    action: "remove",
+    id: n.id,
+    revision: n.revision,
+    referenceId: ref.id,
+    referenceRevision: ref.revision,
+    thought,
+  });
+}
+test("one old backup replays four asset kinds and both unlink events; later relinks survive", async (t) => {
+  const { a, b, c, d, note, cat, mark } = await setup(t),
+    opts = options(t, c);
+  const tag = a.mutateStudy(create("tag", { name: "remove" })),
+    keep = a.mutateStudy(create("tag", { name: "retain" }));
+  const other = b.mutateStudy(create("tag", { name: "remove" }));
+  const category = a.mutateStudy(create("category", { name: "retain" }));
+  const survivor = a.mutateStudy(
+    create("annotation", {
+      source: d.source,
+      style: "solid",
+      color: "#ccbbaa",
+      categories: [cat.id, category.id],
+    }),
+  );
+  const ref = a.study().notes[0].references[0];
+  a.mutateStudy({
+    ...create("note", {
+      tags: [tag.id, keep.id],
+      referenceId: ref.id,
+      referenceRevision: ref.revision,
+      reflection: "private reflection",
+    }),
+    ...note,
+  });
+  const { folder, manifest } = await backup(c, opts);
+  const remove = removeRef(a.study().notes[0]);
+  const result = a.mutateStudy(remove);
+  assert.deepEqual(a.mutateStudy(remove), result);
+  a.mutateStudy({
+    ...create("annotation", { categories: [cat.id] }),
+    ...survivor,
+  });
+  a.lifecycle(action(a, "note", note.id, "trash"));
+  const unlink = { ...action(a, "note", note.id, "unlinkTag"), tag: keep.id };
+  a.lifecycle(unlink);
+  for (const [kind, item] of [
+    ["annotation", mark],
+    ["category", cat],
+    ["tag", tag],
+  ])
+    a.mutateStudy({ ...create(kind, { action: "delete" }), ...item });
+  assert.equal(watermark(c.db).seq, 6);
+  assert.ok(
+    !JSON.stringify(c.db.prepare("SELECT * FROM purge_ledger").all()).includes(
+      "private reflection",
+    ),
+  );
+  const check = (snapshot, linked) => {
+    const { connection, report } = restore({ ...opts, folder: snapshot });
+    cleanup(t, connection);
+    const bind = documentRepository(connection),
+      repo = bind(alice);
+    assert.deepEqual(repo.mutateStudy(remove), result);
+    repo.lifecycle(unlink);
+    const { notes, annotations, tags, categories } = repo.study(d.id);
+    assert.deepEqual(
+      notes.map((n) => n.id),
+      [note.id],
+    );
+    assert.equal(notes[0].body, "A body\n\nprivate reflection");
+    assert.deepEqual(notes[0].references, []);
+    assert.deepEqual(notes[0].tags, linked ? [keep.id] : []);
+    assert.deepEqual(
+      tags.map((x) => x.id),
+      [keep.id],
+    );
+    assert.deepEqual(
+      annotations.map((x) => x.id),
+      [survivor.id],
+    );
+    assert.deepEqual(annotations[0].categories, linked ? [category.id] : []);
+    assert.deepEqual(
+      categories.map((x) => x.id),
+      [category.id],
+    );
+    assert.deepEqual(
+      bind(bob)
+        .study()
+        .tags.map((x) => x.id),
+      [other.id],
+    );
+    assert.deepEqual(
+      connection.db.prepare("SELECT id FROM study_anchors").all(),
+      [{ id: survivor.id }],
+    );
+    assert.deepEqual(connection.db.pragma("foreign_key_check"), []);
+    assert.equal(report.replayed, linked ? 0 : 6);
+    return report;
+  };
+  a.lifecycle(action(a, "note", note.id, "restore"));
+  a.mutateStudy({
+    ...create("note", { tags: [keep.id] }),
+    id: note.id,
+    revision: a.study().notes[0].revision,
+  });
+  a.mutateStudy({
+    ...create("annotation", { categories: [category.id] }),
+    id: survivor.id,
+    revision: a.study(d.id).annotations[0].revision,
+  });
+  const newer = await backup(c, opts);
+  t.diagnostic(
+    JSON.stringify({
+      snapshot: manifest.id,
+      old: check(folder, false),
+      newer: check(newer.folder, true),
+    }),
+  );
+});
+test("failed journal insert rolls back reflection, anchor, receipt and deletion together", async (t) => {
+  const { a, c, d } = await setup(t);
+  const before = a.study(d.id),
+    op = removeRef(before.notes[0]);
+  c.db.exec(
+    "CREATE TRIGGER stop_log BEFORE INSERT ON purge_ledger BEGIN SELECT RAISE(ABORT,'journal interrupted'); END",
+  );
+  assert.throws(() => a.mutateStudy(op), /journal interrupted/);
+  assert.deepEqual(a.study(d.id), before);
+  assert.equal(watermark(c.db).seq, 0);
+  assert.equal(
+    c.db
+      .prepare("SELECT 1 FROM mutation_receipts WHERE operation_id=?")
+      .get(op.operationId),
+    undefined,
+  );
+  c.db.exec("DROP TRIGGER stop_log");
+  a.mutateStudy(op);
+  assert.equal(journalHead(journalDir(c.directory)).seq, 1);
+});
+for (const keep of [true, false])
+  test(
+    "unsafe replay rejects " +
+      (keep ? "unrecoverable retained thought" : "empty formal note"),
+    async (t) => {
+      const { a, c, note } = await setup(t),
+        opts = options(t, c);
+      const n = a.mutateStudy({ ...create("note", { body: "" }), ...note });
+      const { folder } = await backup(c, opts);
+      const ref = a.study().notes[0].references[0];
+      a.mutateStudy({
+        ...create("note", {
+          body: "later body",
+          referenceId: ref.id,
+          referenceRevision: ref.revision,
+          reflection: "new thought",
+        }),
+        ...n,
+      });
+      a.mutateStudy(removeRef(a.study().notes[0], keep ? "keep" : "discard"));
+      assert.throws(
+        () => restore({ ...opts, folder }),
+        keep ? /retained reflection/ : /empty note/,
+      );
+      assert.equal(
+        a.study().notes[0].body,
+        keep ? "later body\n\nnew thought" : "later body",
+      );
+    },
+  );

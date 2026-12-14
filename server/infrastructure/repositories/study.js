@@ -1,3 +1,5 @@
+import { digest } from "../../domain/snapshot.js";
+import { recordPurge, drainPurge } from "../purge.js";
 import { randomUUID } from "node:crypto";
 import { fail } from "../../../store.mjs";
 import { anchorFor, resolveAnchor } from "../../domain/anchors.js";
@@ -34,6 +36,8 @@ function ids(values, limit = 100) {
   return values.map((v) => text(v, 100));
 }
 export function studyFor({
+  connection,
+  owner,
   bumpLinks,
   update,
   get,
@@ -150,7 +154,7 @@ export function studyFor({
       (previous.at(-1)?.ordinal ?? 0) + 1,
     );
   }
-  function editReference(id, x) {
+  function editReference(id, x, events) {
     const r = check(
       get(
         "SELECT * FROM note_references WHERE owner=? AND note=? AND id=?",
@@ -162,6 +166,17 @@ export function studyFor({
     if (x.action === "remove") {
       if (r.reflection.trim() && !["keep", "discard"].includes(x.thought))
         invalid("请确认如何处理引用思考");
+      events.push({
+        kind: "reference",
+        id: r.id,
+        detail: {
+          parent: id,
+          keep:
+            x.thought === "keep" && r.reflection.trim()
+              ? digest(r.reflection)
+              : null,
+        },
+      });
       if (x.thought === "keep")
         update("notes", "body=body||char(10,10)||?", r.reflection, id);
       run("DELETE FROM note_references WHERE owner=? AND id=?", r.id);
@@ -176,7 +191,7 @@ export function studyFor({
       );
     }
   }
-  function writeNote(id, x, old) {
+  function writeNote(id, x, old, events) {
     const stamp = now();
     if (!old)
       run(
@@ -196,17 +211,29 @@ export function studyFor({
         id,
       );
       if (x.tags !== undefined) {
+        const next = ids(x.tags);
+        for (const { tag } of all(
+          "SELECT tag FROM note_tag_links WHERE owner=? AND note=?",
+          id,
+        ))
+          if (!next.includes(tag))
+            events.push({
+              kind: "noteTag",
+              id: randomUUID(),
+              detail: { parent: id, label: tag },
+            });
         run("DELETE FROM note_tag_links WHERE owner=? AND note=?", id);
-        for (const tag of ids(x.tags)) {
+        for (const tag of next) {
           check(get("SELECT id FROM note_tags WHERE owner=? AND id=?", tag));
           run("INSERT INTO note_tag_links VALUES(?,?,?)", id, tag);
         }
       }
       if (!old && x.source) append(id, x);
       // Following a confirmed create, edit its thought and body atomically.
-      if (old && x.referenceId) editReference(id, x);
+      if (old && x.referenceId) editReference(id, x, events);
     } else if (x.action === "append") append(id, x);
-    else if (["reference", "remove"].includes(x.action)) editReference(id, x);
+    else if (["reference", "remove"].includes(x.action))
+      editReference(id, x, events);
     else if (x.action === "order") {
       const order = ids(x.order, Infinity),
         oldIds = refs(id).map((r) => r.id);
@@ -224,7 +251,7 @@ export function studyFor({
       invalid("请保留正文或至少一条摘录，或将整条笔记移入回收站");
     if (old) update("notes", "updated=?,revision=revision+1", stamp, id);
   }
-  function mark(id, x, old) {
+  function mark(id, x, old, events) {
     if (old) doc(location(id).doc);
     if (x.action === "delete") {
       run("DELETE FROM annotations WHERE owner=? AND id=?", id);
@@ -250,12 +277,20 @@ export function studyFor({
         c,
       );
     if (x.categories !== undefined) {
-      const prior = links(id);
+      const prior = links(id),
+        next = ids(x.categories);
+      for (const category of prior)
+        if (!next.includes(category))
+          events.push({
+            kind: "annotationCategory",
+            id: randomUUID(),
+            detail: { parent: id, label: category },
+          });
       run(
         "DELETE FROM annotation_category_links WHERE owner=? AND annotation=?",
         id,
       );
-      for (const category of ids(x.categories)) {
+      for (const category of next) {
         const row = check(
           get(
             "SELECT archived FROM annotation_categories WHERE owner=? AND id=?",
@@ -358,19 +393,55 @@ export function studyFor({
       (!x.id && (x.action !== "save" || x.revision !== 0))
     )
       invalid();
-    return operation("study", x.id ?? null, x).commit(() => {
-      const id = x.id ? text(x.id, 100) : randomUUID();
-      const old = x.id
-        ? check(
-            get("SELECT * FROM " + table + " WHERE owner=? AND id=?", id),
-            x.revision ?? null,
-          )
-        : null;
-      if (x.kind === "note") writeNote(id, x, old);
-      else if (x.kind === "annotation") mark(id, x, old);
-      else label(table, id, x, old);
-      return { id, revision: x.revision + 1 };
-    });
+    const op = operation("study", x.id ?? null, x);
+    const events = [];
+    let retry = true;
+    const receipt = connection.db
+      .transaction(() => {
+        const result = op.commit(() => {
+          retry = false;
+          const id = x.id ? text(x.id, 100) : randomUUID();
+          const old = x.id
+            ? check(
+                get("SELECT * FROM " + table + " WHERE owner=? AND id=?", id),
+                x.revision ?? null,
+              )
+            : null;
+          if (x.kind === "note") writeNote(id, x, old, events);
+          else if (x.kind === "annotation") mark(id, x, old, events);
+          else label(table, id, x, old);
+          if (x.action === "delete" && x.kind !== "note")
+            events.push({ kind: x.kind, id });
+          return { id, revision: x.revision + 1 };
+        });
+        for (const event of events)
+          recordPurge(
+            connection.db,
+            owner,
+            event.kind,
+            event.id,
+            op.op,
+            event.detail,
+          );
+        return result;
+      })
+      .immediate();
+    // A retry after a publication failure returns the receipt without redoing the mutation.
+    if (
+      events.length ||
+      (retry &&
+        (x.action === "delete" ||
+          x.action === "remove" ||
+          x.tags !== undefined ||
+          x.categories !== undefined))
+    ) {
+      try {
+        drainPurge(connection);
+      } catch {
+        fail(503, "修改已提交，删除日志待重试");
+      }
+    }
+    return receipt;
   }
   return { study, mutateStudy };
 }

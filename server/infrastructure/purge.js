@@ -74,7 +74,7 @@ const insert = (db, row) =>
       "INSERT INTO purge_ledger VALUES(@seq,@owner,@kind,@id,@stamp,@receipts,@hash)",
     )
     .run(row);
-export function recordPurge(db, owner, kind, id, operationId) {
+export function recordPurge(db, owner, kind, id, operationId, detail) {
   const head = watermark(db);
   const receipts = db
     .prepare(
@@ -87,11 +87,103 @@ export function recordPurge(db, owner, kind, id, operationId) {
     kind,
     id,
     stamp: new Date().toISOString(),
-    receipts: JSON.stringify(receipts),
+    receipts: JSON.stringify(
+      detail ? { version: 1, receipts, detail } : receipts,
+    ),
   };
   row.hash = nextHash(head, row);
   insert(db, row);
-  erase(db, row);
+  // Study mutations already applied their change inside this same transaction.
+  if (kind === "document" || kind === "note") erase(db, row);
+}
+
+// Legacy rows contain just a receipt array. New metadata is covered by the
+// same chain hash; only endpoint IDs and digests belong here, never user text.
+// Future edge/AI kinds need an explicit owner-scoped replay rule. Fail closed.
+function replayDeletion(db, row, unsafe) {
+  const { owner, kind, id, stamp } = row;
+  const payload = JSON.parse(row.receipts);
+  const { receipts, detail } = Array.isArray(payload)
+    ? { receipts: payload }
+    : payload;
+  if (!Array.isArray(payload) && payload.version !== 1)
+    throw Error("Unsupported purge event");
+  const run = (sql, ...args) => db.prepare(sql).run(owner, ...args);
+  const bump = (table, parent) =>
+    db
+      .prepare(
+        "UPDATE " +
+          table +
+          " SET updated=?,revision=revision+1 WHERE owner=? AND id=?",
+      )
+      .run(stamp, owner, parent);
+  switch (kind) {
+    case "document":
+    case "note":
+      erase(db, row);
+      break;
+    case "annotation":
+      run("DELETE FROM annotations WHERE owner=? AND id=?", id);
+      run("DELETE FROM study_anchors WHERE owner=? AND id=?", id);
+      break;
+    case "reference": {
+      const { parent, keep } = detail;
+      const ref = db
+        .prepare(
+          "SELECT note,reflection FROM note_references WHERE owner=? AND id=?",
+        )
+        .get(owner, id);
+      if (ref && ref.note !== parent) throw Error("Reference parent mismatch");
+      if (keep && (!ref || digest(ref.reflection) !== keep))
+        unsafe.push({ owner, parent });
+      if (!ref) break;
+      if (keep)
+        db.prepare(
+          "UPDATE notes SET body=body||char(10,10)||? WHERE owner=? AND id=?",
+        ).run(ref.reflection, owner, parent);
+      run("DELETE FROM note_references WHERE owner=? AND id=?", id);
+      run("DELETE FROM study_anchors WHERE owner=? AND id=?", id);
+      bump("notes", parent);
+      break;
+    }
+    case "tag":
+      run(
+        "UPDATE notes SET revision=revision+1 WHERE owner=? AND id IN (SELECT note FROM note_tag_links WHERE owner=? AND tag=?)",
+        owner,
+        id,
+      );
+      run("DELETE FROM note_tags WHERE owner=? AND id=?", id);
+      break;
+    case "category":
+      run(
+        "UPDATE annotations SET revision=revision+1 WHERE owner=? AND id IN (SELECT annotation FROM annotation_category_links WHERE owner=? AND category=?)",
+        owner,
+        id,
+      );
+      run("DELETE FROM annotation_categories WHERE owner=? AND id=?", id);
+      break;
+    // An unlink is a one-time event, not a permanent ban on an endpoint pair.
+    // A snapshot after re-adding includes this sequence and skips it on replay.
+    case "noteTag":
+    case "annotationCategory": {
+      const { parent, label } = detail;
+      const tag = kind === "noteTag";
+      if (
+        run(
+          tag
+            ? "DELETE FROM note_tag_links WHERE owner=? AND note=? AND tag=?"
+            : "DELETE FROM annotation_category_links WHERE owner=? AND annotation=? AND category=?",
+          parent,
+          label,
+        ).changes
+      )
+        bump(tag ? "notes" : "annotations", parent);
+      break;
+    }
+    default:
+      throw Error("Unsupported purge kind");
+  }
+  return receipts;
 }
 function verify(head, row) {
   if (
@@ -191,6 +283,7 @@ export function replay(connection, journal, expected) {
   )
     throw Error("Untrusted purge watermark");
   db.transaction(() => {
+    const unsafe = [];
     let head = { origin: start.origin, hash: start.origin, seq: 0 };
     for (let i = 1; i <= expected.seq; i++) {
       const row = JSON.parse(readFileSync(join(journal, i + ".json"), "utf8"));
@@ -203,9 +296,9 @@ export function replay(connection, journal, expected) {
           throw Error("Snapshot purge mismatch");
         continue;
       }
-      erase(db, row);
+      const receipts = replayDeletion(db, row, unsafe);
       insert(db, row);
-      for (const r of JSON.parse(row.receipts)) {
+      for (const r of receipts) {
         db.prepare(
           "INSERT OR IGNORE INTO mutation_receipts VALUES(@owner_id,@operation_id,@payload_hash,@result_id,@result_revision,@created_at)",
         ).run(r);
@@ -222,6 +315,28 @@ export function replay(connection, journal, expected) {
           throw Error("Conflicting purge receipt");
       }
     }
+    for (const { owner, parent } of unsafe)
+      if (
+        !db
+          .prepare(
+            "SELECT 1 FROM purge_ledger WHERE owner=? AND kind='note' AND id=?",
+          )
+          .get(owner, parent)
+      )
+        throw Error(
+          "Unsafe restore: cannot recover retained reflection, supply a newer snapshot",
+        );
+    for (const { body } of db
+      .prepare(
+        "SELECT body FROM notes n WHERE NOT EXISTS (SELECT 1 FROM note_references r WHERE r.owner=n.owner AND r.note=n.id)",
+      )
+      .iterate())
+      if (!body.trim())
+        throw Error(
+          "Unsafe restore: empty note after purge replay, supply a newer snapshot",
+        );
+    if (db.pragma("foreign_key_check").length)
+      throw Error("Unsafe restore: orphaned data");
     if (head.hash !== expected.hash) throw Error("Purge watermark mismatch");
   }).immediate();
   drainPurge(connection);

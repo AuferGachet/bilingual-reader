@@ -360,6 +360,8 @@ export function documentRepository(connection) {
             ",(SELECT count(*) FROM text_segments WHERE owner=documents.owner AND doc=documents.id AND parse=documents.active) AS segmentCount FROM documents WHERE owner=? AND status='active' AND id NOT LIKE 'example-%' ORDER BY updated DESC LIMIT 100",
         ),
       ...studyFor({
+        connection,
+        owner,
         get,
         all,
         run,

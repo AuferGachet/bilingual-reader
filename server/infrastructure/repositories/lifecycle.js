@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { backupStatus } from "../backup.js";
 import { fail } from "../../../store.mjs";
 import { accountDefaults, validPreferences } from "../../../src/preferences.js";
@@ -174,10 +175,15 @@ export function lifecycleFor({
         if (action === "purge")
           for (const { kind, id } of items)
             recordPurge(db, owner, kind, id, x.operationId);
+        if (action === "unlinkTag")
+          recordPurge(db, owner, "noteTag", randomUUID(), x.operationId, {
+            parent: x.id,
+            label: x.tag,
+          });
         return receipt;
       })
       .immediate();
-    if (action === "purge") {
+    if (action === "purge" || action === "unlinkTag") {
       try {
         drainPurge(connection);
       } catch {

@@ -73,7 +73,7 @@ export function translationsFor({
           .body,
       );
     const task = transaction(() => {
-      active(id, parseId);
+      const documentRevision = active(id, parseId).revision;
       const prior = op.previous();
       if (prior) return { result: cached(prior) };
       const row = get(
@@ -133,7 +133,7 @@ export function translationsFor({
         op.op,
         op.hash,
       );
-      return { generation, params, text };
+      return { generation, params, text, documentRevision };
     });
     if (task.result) return task.result;
     // Never hold the SQLite writer lock over a model call.
@@ -145,9 +145,10 @@ export function translationsFor({
       range?.start ?? 0,
     );
     const ref = op.commit(() => {
-      active(id, parseId);
+      // Trash and restore both advance revision. Keep task history to avoid reusing generations.
+      if (active(id, parseId).revision !== task.documentRevision) stale();
       const head = get(
-        "SELECT generation FROM translation_tasks WHERE " +
+        "SELECT generation,operation,digest FROM translation_tasks WHERE " +
           where +
           " ORDER BY generation DESC LIMIT 1",
         ...params,
@@ -161,6 +162,8 @@ export function translationsFor({
       if (
         signal?.aborted ||
         head?.generation !== generation ||
+        head.operation !== op.op ||
+        head.digest !== op.hash ||
         source?.hash !== sourceHash
       )
         stale();
