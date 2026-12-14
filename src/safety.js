@@ -35,7 +35,9 @@ function effects(row) {
     ? row.references +
         " 条引用、" +
         row.tags.length +
-        " 个标签关联，独立批注保留"
+        " 个标签关联、" +
+        row.relations.length +
+        " 条知识关系，独立批注保留"
     : row.annotations +
         " 条批注、" +
         row.translations +
@@ -363,6 +365,35 @@ export function safetyPanel({
         "p",
         new Date(item.deleted).toLocaleString() + " · " + effects(item),
       );
+      for (const edge of item.relations ?? [])
+        button(
+          card,
+          "解除关系 " +
+            (edge.direction === "both"
+              ? "↔"
+              : edge.fromNoteId === item.id
+                ? "→"
+                : "←") +
+            edge.name +
+            " · " +
+            (edge.title || edge.sample || "未命名"),
+          async () => {
+            if (!confirm("仅解除这条关系？两端笔记均保留。")) return;
+            await api("/v2/study", {
+              method: "POST",
+              body: {
+                kind: "relation",
+                action: "delete",
+                id: edge.id,
+                revision: edge.revision,
+                operationId: crypto.randomUUID(),
+              },
+            });
+            signal.throwIfAborted();
+            await onChange(item, "unlinkRelation");
+            if (!signal.aborted) await show("trash");
+          },
+        );
       for (const tag of item.tags ?? [])
         button(card, "解除标签 " + tag.name, () =>
           mutate(item, "unlinkTag", { tag: tag.id }),

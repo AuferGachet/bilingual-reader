@@ -29,6 +29,10 @@ const migrations = [
     new URL("./005-lifecycle.sql", import.meta.url),
     "utf8",
   ).replaceAll("\r\n", "\n"),
+  readFileSync(
+    new URL("./006-knowledge.sql", import.meta.url),
+    "utf8",
+  ).replaceAll("\r\n", "\n"),
 ].map((sql, index) => ({
   version: index + 1,
   sql,

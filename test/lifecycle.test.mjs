@@ -642,3 +642,72 @@ for (const keep of [true, false])
       );
     },
   );
+
+test("B4 restore replays hidden edge and type deletion, cascades note purge, preserves unrelated graph", async (t) => {
+  const { a, b, c, note } = await setup(t),
+    opts = options(t, c);
+  const make = (body) => a.mutateStudy(create("note", { body })).id;
+  const x = note.id,
+    y = make("peer"),
+    z = make("victim"),
+    w = make("kept");
+  const type = a.mutateStudy(
+    create("relationType", { name: "private", direction: "both" }),
+  );
+  const connect = (fromNoteId, toNoteId, typeId = "supports") =>
+    create("relation", { fromNoteId, toNoteId, typeId });
+  const input = connect(x, y, type.id),
+    edge = a.mutateStudy(input);
+  a.mutateStudy(connect(z, y));
+  a.mutateStudy(connect(w, z));
+  const keep = a.mutateStudy(connect(y, w));
+  const { folder, manifest } = await backup(c, opts);
+  const life = (id, name) => a.lifecycle(action(a, "note", id, name));
+  life(x, "trash");
+  assert.equal(a.graph().relations.length, 3);
+  assert.equal(a.trash()[0].relations[0].id, edge.id);
+  assert.throws(
+    () =>
+      a.mutateStudy({
+        ...create("relation", { explanation: "hidden" }),
+        ...edge,
+      }),
+    { status: 404 },
+  );
+  const remove = { ...create("relation", { action: "delete" }), ...edge };
+  const drop = { ...create("relationType", { action: "delete" }), ...type };
+  assert.throws(() => a.mutateStudy(drop), { status: 409 });
+  const receipt = a.mutateStudy(remove);
+  a.mutateStudy(drop);
+  life(x, "restore");
+  assert.equal(a.study().notes.length, 4);
+  assert.equal(a.impact("note", x).relations.length, 0);
+  life(z, "trash");
+  life(z, "purge");
+  assert.deepEqual(
+    a.graph().relations.map((e) => e.id),
+    [keep.id],
+  );
+  assert.equal(b.graph().relations.length, 0);
+  const { connection, report } = restore({ ...opts, folder });
+  cleanup(t, connection);
+  const restored = documentRepository(connection)(alice);
+  assert.deepEqual(restored.mutateStudy(input), edge);
+  assert.deepEqual(restored.mutateStudy(remove), receipt);
+  assert.deepEqual(restored.graph(), a.graph());
+  assert.deepEqual(restored.exportData().data.relations, a.graph().relations);
+  assert.deepEqual(
+    restored
+      .study()
+      .notes.map((n) => n.id)
+      .sort(),
+    [x, y, w].sort(),
+  );
+  assert.deepEqual(connection.db.pragma("foreign_key_check"), []);
+  assert.equal(
+    connection.db.prepare("SELECT count(*) FROM note_relations").pluck().get(),
+    1,
+  );
+  assert.equal(report.replayed, 3);
+  t.diagnostic(JSON.stringify({ b4: manifest.id, ...report }));
+});

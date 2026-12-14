@@ -47,6 +47,27 @@ export async function submitEdit(
     } else if (pending.kind === "note" && pending.referenceId) {
       next.referenceRevision = pending.referenceRevision + 1;
     }
+    if (pending.kind === "relation") {
+      // The acknowledged endpoints may already be reversed or normalized.
+      // Never apply the same reversal a second time on a lost response.
+      if (
+        value.fromNoteId !== pending.fromNoteId ||
+        value.toNoteId !== pending.toNoteId
+      )
+        throw Object.assign(
+          Error("此前关系已保存，端点发生变化，请核对后另建"),
+          { status: 409 },
+        );
+      let from = pending.fromNoteId,
+        to = pending.toNoteId;
+      if (pending.reverse || (pending.direction === "both" && from > to))
+        [from, to] = [to, from];
+      next.fromNoteId = from;
+      next.toNoteId = to;
+      next.reverse =
+        next.direction === "single" &&
+        (value.reverse ? value.toNoteId : value.fromNoteId) !== from;
+    }
     Object.assign(value, next);
     delete value.source;
     delete value.confirmDuplicate;

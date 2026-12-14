@@ -1,0 +1,179 @@
+.knowledge {
+  --paper: #201e25;
+  --ink: #f4edf1;
+  --rose: #edb7cc;
+  --muted: #beb6c6;
+  --rule: #45404d;
+  width: min(1220px, 96vw);
+  max-width: 96vw;
+  height: 90dvh;
+  padding: 0;
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--rule);
+  color-scheme: dark;
+}
+.knowledge[open] {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr);
+}
+.knowledge nav,
+.knowledge .k-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.knowledge nav {
+  padding: 14px 4%;
+  border-bottom: 1px solid var(--rule);
+}
+.knowledge nav button:last-child {
+  margin-left: auto;
+}
+.knowledge > div {
+  padding: 0 4%;
+  overflow: auto;
+}
+.knowledge > div:first-of-type {
+  max-height: 40dvh;
+  background: #2b2833;
+}
+.knowledge .k-body {
+  padding-bottom: 48px;
+}
+.knowledge h2 {
+  font:
+    normal 32px Georgia,
+    serif;
+  margin: 22px 0;
+  color: var(--rose);
+}
+.knowledge p,
+.knowledge small {
+  color: var(--muted);
+  margin: 5px 0;
+  white-space: pre-wrap;
+}
+.knowledge button,
+.knowledge input,
+.knowledge select,
+.knowledge textarea {
+  background: #302d37;
+  color: var(--ink);
+  border: 1px solid var(--rule);
+  padding: 7px 11px;
+  border-radius: 8px;
+}
+.knowledge button:hover,
+.knowledge button[aria-pressed="true"] {
+  background: var(--rose);
+  color: #211922;
+}
+.knowledge .k-row select,
+.knowledge input[type="checkbox"] {
+  width: auto;
+  max-width: 230px;
+}
+.knowledge input[type="search"] {
+  width: min(320px, 100%);
+}
+.knowledge textarea {
+  width: 100%;
+}
+.knowledge .note-card,
+.k-card {
+  background: #29262f;
+  color: var(--ink);
+  border: 1px solid var(--rule);
+  padding: 22px;
+  border-radius: 12px;
+}
+.knowledge .note-card *:not(button) {
+  color: inherit;
+}
+.k-summary,
+.k-edge {
+  border-bottom: 1px solid var(--rule);
+  padding: 14px 0;
+}
+.knowledge .k-title {
+  font-size: 18px;
+  padding: 0;
+  background: none;
+  border: 0;
+  text-align: left;
+  color: var(--ink);
+}
+.knowledge .k-title:hover {
+  background: none;
+  color: var(--rose);
+}
+.k-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 270px;
+  gap: 20px;
+}
+.k-stage {
+  background: #17161d;
+  border-radius: 14px;
+  padding: 12px;
+  align-self: start;
+}
+.network {
+  width: 100%;
+  height: 470px;
+  touch-action: none;
+  cursor: grab;
+  background: radial-gradient(#37323f 1px, transparent 1px) 0 0/20px 20px;
+}
+.network text {
+  text-anchor: middle;
+  dominant-baseline: central;
+  fill: var(--ink);
+  font-size: 13px;
+}
+.network .edge text {
+  paint-order: stroke;
+  stroke: #17161d;
+  stroke-width: 5px;
+}
+.network g {
+  cursor: pointer;
+}
+.network rect {
+  fill: #302d37;
+  stroke: #776578;
+}
+.network .chosen rect,
+.network g:hover rect {
+  stroke: var(--rose);
+  stroke-width: 2px;
+  fill: #51384b;
+}
+.k-card {
+  max-width: 580px;
+  margin: 24px auto;
+  min-height: 290px;
+  touch-action: pan-y;
+  box-shadow:
+    0 7px #494151,
+    0 14px #34303e;
+}
+.k-edge strong {
+  display: block;
+}
+@media (max-width: 900px) {
+  .k-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .knowledge nav {
+    gap: 2px;
+  }
+  .knowledge h2 {
+    font-size: 24px;
+  }
+  .network {
+    height: 360px;
+  }
+}
