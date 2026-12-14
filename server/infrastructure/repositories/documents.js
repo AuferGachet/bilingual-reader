@@ -1,3 +1,4 @@
+import { studyFor } from "./study.js";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -121,6 +122,34 @@ export function documentRepository({ db, directory }) {
         addSegment.run(owner, id, parse, s.id, i, json(s), s.sourceHash),
       );
     }
+    function registerExample(id, name, bytes, snapshot) {
+      const format = id === "example-md" ? "md" : "pdf";
+      const valid = validateSnapshot(bytes, format, snapshot);
+      return transaction(() => {
+        const prior = get(
+          "SELECT sha256 FROM documents WHERE owner=? AND id=?",
+          id,
+        );
+        if (prior) {
+          if (prior.sha256 !== snapshot.sha256)
+            fail(409, "公开示例版本已更新，旧来源保留");
+          return;
+        }
+        const stamp = now();
+        run(
+          "INSERT INTO documents(owner,id,name,format,bytes,sha256,active,revision,created,updated) VALUES(?,?,?,?,?,?,?,1,?,?)",
+          id,
+          name,
+          format,
+          bytes.length,
+          snapshot.sha256,
+          snapshot.snapshotHash,
+          stamp,
+          stamp,
+        );
+        publish(id, snapshot.snapshotHash, valid);
+      });
+    }
     function upload(input) {
       const { name, content, snapshot } = input;
       const op = operation("upload", null, input),
@@ -149,7 +178,7 @@ export function documentRepository({ db, directory }) {
       const validated = validateSnapshot(bytes, format, snapshot);
       function checkQuota() {
         const quota = get(
-          "SELECT count(*) AS n,coalesce(sum(bytes),0) AS size FROM documents WHERE owner=?",
+          "SELECT count(*) AS n,coalesce(sum(bytes),0) AS size FROM documents WHERE owner=? AND id NOT LIKE 'example-%'",
         );
         if (quota.n >= 100 || quota.size + bytes.length > 300 * 1024 * 1024)
           fail(413, "文档库容量不足");
@@ -182,6 +211,7 @@ export function documentRepository({ db, directory }) {
       });
     }
     function reparse(id, input) {
+      if (id.startsWith("example-")) fail(400, "公开原件只读");
       const op = operation("parse", id, input),
         prior = op.previous();
       if (prior) return prior;
@@ -311,6 +341,7 @@ export function documentRepository({ db, directory }) {
       doc,
       file,
       upload,
+      registerExample,
       reparse,
       version,
       saveAnchor,
@@ -321,8 +352,38 @@ export function documentRepository({ db, directory }) {
         all(
           "SELECT " +
             documentFields +
-            ",(SELECT count(*) FROM text_segments WHERE owner=documents.owner AND doc=documents.id AND parse=documents.active) AS segmentCount FROM documents WHERE owner=? AND status='active' ORDER BY updated DESC LIMIT 100",
+            ",(SELECT count(*) FROM text_segments WHERE owner=documents.owner AND doc=documents.id AND parse=documents.active) AS segmentCount FROM documents WHERE owner=? AND status='active' AND id NOT LIKE 'example-%' ORDER BY updated DESC LIMIT 100",
         ),
+      ...studyFor({
+        get,
+        all,
+        run,
+        operation,
+        doc,
+        version,
+        active,
+        update(table, fields, ...args) {
+          const id = args.pop();
+          sql(
+            "UPDATE " + table + " SET " + fields + " WHERE owner=? AND id=?",
+          ).run(...args, owner, id);
+        },
+        bumpLinks(table, field, links, label, id) {
+          run(
+            "UPDATE " +
+              table +
+              " SET revision=revision+1 WHERE owner=? AND id IN (SELECT " +
+              field +
+              " FROM " +
+              links +
+              " WHERE owner=? AND " +
+              label +
+              "=?)",
+            owner,
+            id,
+          );
+        },
+      }),
       ...translationsFor({
         get,
         all,
