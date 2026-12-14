@@ -17,7 +17,7 @@ export function accountSession(clear, send = fetch) {
       signal,
       headers: {
         "Content-Type": "application/json",
-        ...(owner ? { "X-Reader-Account": owner } : {}),
+        "X-Reader-Account": owner ?? "anonymous",
         ...options.headers,
       },
       body:

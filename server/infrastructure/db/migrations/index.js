@@ -21,6 +21,10 @@ const migrations = [
     "\r\n",
     "\n",
   ),
+  readFileSync(new URL("./004-study.sql", import.meta.url), "utf8").replaceAll(
+    "\r\n",
+    "\n",
+  ),
 ].map((sql, index) => ({
   version: index + 1,
   sql,

@@ -1,3 +1,4 @@
+import { digest } from "../domain/snapshot.js";
 import { randomUUID } from "node:crypto";
 import { fail } from "../../store.mjs";
 
@@ -24,7 +25,16 @@ export function readerError(error) {
   ];
 }
 
-export async function readerRoute({ repo, path, req, res, json, body, model }) {
+export async function readerRoute({
+  repo,
+  example,
+  path,
+  req,
+  res,
+  json,
+  body,
+  model,
+}) {
   const parts = path.split("/");
   const [resource, id, action, key] = parts;
   const method = req.method;
@@ -41,6 +51,22 @@ export async function readerRoute({ repo, path, req, res, json, body, model }) {
       fail(400, "请求参数无效");
     return value;
   };
+  if (resource === "examples" && method === "POST" && parts.length === 2) {
+    const { doc, bytes } = example(id);
+    const { parseFile } = await import("../../src/versioned-reader.js");
+    const pdfjs =
+      doc.type === "pdf"
+        ? await import("pdfjs-dist/legacy/build/pdf.mjs")
+        : null;
+    const snapshot = await parseFile(new Blob([bytes]), doc.name, pdfjs);
+    repo.registerExample(id, doc.name, bytes, snapshot);
+    return ok({ id });
+  }
+  if (resource === "study") {
+    if (method === "GET" && parts.length <= 2) return ok(repo.study(id));
+    if (method === "POST" && parts.length === 1)
+      return ok(repo.mutateStudy(await read(2 * 1024 * 1024)));
+  }
   if (resource === "reading-positions" && parts.length === 2) {
     if (method === "GET") return ok(repo.position(id));
     if (method === "PUT") return ok(repo.savePosition(id, await read()));
@@ -53,6 +79,12 @@ export async function readerRoute({ repo, path, req, res, json, body, model }) {
     }
     if (parts.length === 2 && method === "GET") {
       const document = repo.doc(id);
+      if (id.startsWith("example-")) {
+        const { doc, bytes } = example(id);
+        if (digest(bytes) !== document.sha256) fail(409, "示例版本已变化");
+        document.public = true;
+        document.defaults = doc.segments;
+      }
       return ok({
         document,
         parse: repo.version(id),
@@ -62,7 +94,10 @@ export async function readerRoute({ repo, path, req, res, json, body, model }) {
       });
     }
     if (parts.length === 3 && action === "file" && method === "GET") {
-      const data = repo.file(id);
+      const data = id.startsWith("example-")
+        ? example(id).bytes
+        : repo.file(id);
+      if (digest(data) !== repo.doc(id).sha256) fail(409, "原件版本不符");
       res.writeHead(200, {
         "Content-Type":
           repo.doc(id).type === "pdf"

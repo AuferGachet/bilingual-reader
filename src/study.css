@@ -1,0 +1,115 @@
+.study-panel {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+.study-panel button,
+.study-panel select,
+.study-panel input {
+  max-width: 100%;
+  font: inherit;
+  padding: 5px 7px;
+  margin: 3px 3px 3px 0;
+  border: 1px solid #cbd5c5;
+  border-radius: 7px;
+}
+.study-panel button {
+  white-space: normal;
+  min-height: 32px;
+}
+.study-panel fieldset {
+  border: none;
+  padding: 4px 0;
+  min-width: 0;
+}
+.study-panel input[type="text"],
+.study-panel select {
+  display: block;
+  width: 100%;
+}
+.study-panel input[type="color"] {
+  display: block;
+  width: 80px;
+  height: 32px;
+  padding: 1px;
+}
+.study-panel label,
+.study-panel small {
+  display: block;
+  margin: 5px 0;
+}
+.study-panel summary {
+  cursor: pointer;
+  padding: 6px 0;
+}
+.study-panel textarea {
+  min-height: 110px;
+}
+.study-panel pre {
+  overflow: auto;
+}
+.study-panel blockquote button {
+  display: block;
+}
+.study-panel :focus-visible {
+  outline: 2px solid #537963;
+  outline-offset: 1px;
+}
+.study-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 3;
+}
+.study-layer i,
+.study-layer b {
+  position: absolute;
+  display: block;
+}
+.study-layer b {
+  left: 1px;
+  font: 10px system-ui;
+  color: #714562;
+  background: #fce7ee;
+  border-radius: 4px;
+}
+.study-layer i {
+  border-bottom: 1.5px solid;
+  filter: drop-shadow(0 1px 0 #ffffff90) drop-shadow(0 -1px 0 #0003);
+}
+.study-layer [data-style="highlight"] {
+  background: currentColor;
+  opacity: 0.32;
+  border: 0;
+  outline: 1px solid currentColor;
+  box-shadow: 0 0 0 2px #888;
+}
+.study-layer [data-style="dotted"] {
+  border-bottom: 2px dotted;
+}
+.study-layer [data-style="dashed"] {
+  border-bottom: 2px dashed;
+}
+.study-layer [data-style="double"] {
+  border-bottom: 4px double;
+}
+.study-layer [data-style="wavy"] {
+  border: none;
+  background: currentColor;
+  mask: radial-gradient(
+      4px 3px at 50% 0,
+      transparent 45%,
+      #000 50% 85%,
+      transparent 90%
+    )
+    bottom left/7px 4px repeat-x;
+}
+@media (max-width: 760px) {
+  .study-panel button {
+    min-height: 44px;
+  }
+  .study-panel input,
+  .study-panel textarea {
+    font-size: 16px;
+  }
+}

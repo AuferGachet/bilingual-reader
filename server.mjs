@@ -143,7 +143,7 @@ export function createServer(options = {}) {
           });
         // A shared login cookie may have changed in another tab.
         const expected = req.headers["x-reader-account"];
-        if (expected && expected !== user?.id)
+        if (expected && expected !== (user?.id ?? "anonymous"))
           fail(401, "账号已切换，请重新登录");
         if (route === "/reader/api/public" && req.method === "GET")
           return json(200, {
@@ -197,6 +197,13 @@ export function createServer(options = {}) {
         if (options.reader && route.startsWith("/reader/api/v2/")) {
           return await readerRoute({
             repo: options.reader(user.id),
+            example(id) {
+              if (!["example-md", "example-pdf"].includes(id))
+                fail(404, "示例不存在");
+              const data = store.file(user, id);
+              if (!data.doc?.public) fail(404, "示例不存在");
+              return data;
+            },
             path: route.slice("/reader/api/v2/".length),
             req,
             res,

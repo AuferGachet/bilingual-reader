@@ -1,0 +1,576 @@
+import { localDrafts } from "./local-drafts.js";
+import { styles } from "./mark-styles.js";
+import { studyLayer } from "./study-layer.js";
+
+function element(tag, parent, value) {
+  const el = document.createElement(tag);
+  if (value !== undefined) el.textContent = value;
+  parent.append(el);
+  return el;
+}
+const title = (n) =>
+  n.title?.trim() ||
+  n.body?.trim().split("\n")[0].slice(0, 60) ||
+  n.references?.[0]?.anchor.quoteSnapshot.slice(0, 60) ||
+  "未命名";
+const types = {
+  note: "笔记",
+  annotation: "批注",
+  tag: "标签",
+  category: "分类",
+};
+const kinds = {
+  note: "notes",
+  annotation: "annotations",
+  tag: "tags",
+  category: "categories",
+};
+const change = (kind, row, action = "save", more = {}) => ({
+  kind,
+  id: row?.id,
+  revision: row?.revision ?? 0,
+  action,
+  ...more,
+});
+
+export function studyPanel({
+  api,
+  owner,
+  signal,
+  markdown,
+  status,
+  navigate,
+  reveal,
+}) {
+  const root = document.createElement("section");
+  root.className = "study-panel";
+  document.querySelector(".notes-pane").prepend(root);
+  const toolbar = element("div", root),
+    notice = element("small", root),
+    editor = element("div", root),
+    list = element("div", root);
+  notice.setAttribute("role", "status");
+  const visible = document.querySelector("#show-annotations");
+  let page,
+    layer,
+    data = { notes: [], annotations: [], categories: [], tags: [] },
+    sequence = 0,
+    filter = "",
+    showRefs = true,
+    focused;
+  let drafts,
+    draft,
+    dirty = false,
+    saving = false,
+    unsafe = false;
+  const defaultKey = "reader:mark:" + owner;
+  let defaults = { style: "highlight", color: "#c28140" };
+  try {
+    drafts = localDrafts(owner);
+    const prefs = JSON.parse(localStorage.getItem(defaultKey));
+    if (prefs && Object.hasOwn(styles, prefs.style)) defaults = prefs;
+  } catch {
+    notice.textContent = "无法访问本地草稿，请勿离开。";
+  }
+  signal.addEventListener("abort", () => {
+    root.remove();
+    page = null;
+    layer = null;
+  });
+  function warn(e) {
+    if (signal.aborted) return;
+    notice.textContent = e.message;
+    status(e.message);
+  }
+  function button(parent, label, fn) {
+    const b = element("button", parent, label);
+    b.type = "button";
+    b.onclick = async () => {
+      if (signal.aborted || saving) return;
+      b.disabled = true;
+      try {
+        await fn();
+      } catch (e) {
+        warn(e);
+      } finally {
+        b.disabled = false;
+      }
+    };
+    return b;
+  }
+  function currentSource() {
+    if (!page) throw Error("请打开文档并选择原文");
+    return { documentId: page.id, ...page.selection() };
+  }
+  function draw() {
+    layer?.(
+      visible.checked
+        ? data.annotations.filter(
+            (a) => !filter || a.categories.includes(filter),
+          )
+        : [],
+      showRefs ? data.notes.flatMap((n) => n.references) : [],
+      focused,
+    );
+  }
+  visible.addEventListener("change", draw, { signal });
+  async function refresh() {
+    const token = ++sequence;
+    const result = await api("/v2/study" + (page ? "/" + page.id : ""));
+    if (token !== sequence || signal.aborted) return;
+    data = result;
+    render();
+  }
+  function canLeave() {
+    return !unsafe || confirm("本地保存失败，离开会丢失未提交内容。继续？");
+  }
+  function close() {
+    editor.replaceChildren();
+    draft = null;
+    dirty = false;
+    unsafe = false;
+  }
+  function protect(value) {
+    dirty = true;
+    try {
+      draft = drafts.save(value, draft);
+      unsafe = false;
+      notice.textContent = "仅本机草稿 · 清理浏览器会丢失";
+    } catch {
+      unsafe = true;
+      notice.textContent = "草稿保护失败，请复制内容后再离开。";
+    }
+  }
+  async function commit(value, editing = false) {
+    if (saving || signal.aborted) return;
+    const request = { operationId: crypto.randomUUID(), ...value };
+    if (editing && !dirty) protect(request);
+    const submitted = draft;
+    saving = true;
+    notice.textContent = "保存中…";
+    try {
+      await api("/v2/study", { method: "POST", body: request });
+      if (signal.aborted) return;
+      let cleanupFailed = false;
+      if (editing && submitted === draft) {
+        try {
+          drafts?.clear(submitted);
+        } catch {
+          cleanupFailed = true;
+        }
+        close();
+      }
+      notice.textContent = cleanupFailed
+        ? "服务器已确认，但本机草稿未清理"
+        : "服务器已确认";
+      try {
+        await refresh();
+      } catch (e) {
+        warn(Error("已提交，列表刷新失败：" + e.message));
+      }
+    } catch (e) {
+      if (signal.aborted) return;
+      if ([409, 404].includes(e.status)) {
+        try {
+          await refresh();
+        } catch {
+          if (!signal.aborted)
+            notice.textContent = "记录已变化，未能读取最新版本。请联网刷新。";
+          return;
+        }
+        if (signal.aborted) return;
+        const latest = data[kinds[value.kind]].find(
+          (row) => row.id === value.id,
+        );
+        notice.textContent =
+          "记录已变化或删除，未覆盖。请对照最新记录，保留草稿或另存。";
+        if (editing && latest)
+          element(
+            "blockquote",
+            editor,
+            "服务器版本 · " +
+              (latest.body || latest.name || latest.style || title(latest)),
+          );
+      } else
+        warn(
+          Error(
+            "未确认保存：" +
+              e.message +
+              (editing && !unsafe ? " · 草稿已保留" : ""),
+          ),
+        );
+    } finally {
+      saving = false;
+    }
+  }
+  function open(payload, stored) {
+    if (saving || signal.aborted || !canLeave()) return;
+    close();
+    reveal();
+    draft = stored;
+    const value = {
+      ...payload,
+      operationId: payload.operationId ?? crypto.randomUUID(),
+    };
+    const { kind, action, source } = value;
+    element("strong", editor, (stored ? "恢复草稿 · " : "") + types[kind]);
+    if (source) element("blockquote", editor, source.quoteSnapshot);
+    const form = element("fieldset", editor);
+    function changed() {
+      value.operationId = crypto.randomUUID();
+      protect(value);
+    }
+    function input(key, label, type = "text", options) {
+      const wrap = element("label", form, label);
+      const el = element(
+        options ? "select" : type === "textarea" ? "textarea" : "input",
+        wrap,
+      );
+      if (options)
+        for (const [id, name] of Object.entries(options))
+          el.add(new Option(name, id));
+      else if (type !== "textarea") el.type = type;
+      el.name = key;
+      if (type === "checkbox") el.checked = !!value[key];
+      else el.value = value[key] ?? "";
+      el.oninput = () => {
+        value[key] = type === "checkbox" ? el.checked : el.value;
+        changed();
+      };
+      return el;
+    }
+    function links(key, items) {
+      const selected = new Set(value[key] || []);
+      for (const item of items) {
+        if (item.archived && !selected.has(item.id)) continue;
+        const label = element(
+          "label",
+          form,
+          item.name + (item.archived ? " · 已归档" : ""),
+        );
+        const box = element("input", label);
+        box.type = "checkbox";
+        box.checked = selected.has(item.id);
+        box.onchange = () => {
+          if (box.checked) selected.add(item.id);
+          else selected.delete(item.id);
+          value[key] = [...selected];
+          changed();
+        };
+      }
+    }
+    if (kind === "note") {
+      if (action === "save") {
+        input("title", "标题（选填）");
+        input("body", "Markdown 正文", "textarea");
+        input("favorite", "收藏", "checkbox");
+        links("tags", data.tags);
+        const preview = element("div", form);
+        button(form, "预览", () => {
+          preview.innerHTML = markdown(value.body || "");
+        });
+      }
+      if (source || action === "reference")
+        input("reflection", "摘录思考", "textarea");
+    } else {
+      if (kind !== "annotation") input("name", "名称");
+      if (kind === "category") {
+        input("description", "说明");
+        input("archived", "归档", "checkbox");
+        input("defaultStyle", "分类建议样式", "", styles);
+      }
+      if (kind === "annotation") {
+        input("style", "样式", "", styles);
+        links("categories", data.categories);
+        button(form, "设为新批注默认样式", () => {
+          const option = { style: value.style, color: value.color };
+          localStorage.setItem(defaultKey, JSON.stringify(option));
+          defaults = option;
+          notice.textContent = "本机默认样式已更新，历史批注保持不变";
+        });
+      }
+      input("color", "自定义颜色", "color");
+    }
+    button(form, "保存", async () => {
+      form.disabled = true;
+      try {
+        await commit(value, true);
+      } finally {
+        form.disabled = false;
+      }
+    });
+    if (value.id && kind === "note" && action === "save")
+      button(form, "另存为新笔记", () => {
+        if (confirm("仅另存正文、标题和标签，原笔记与引用保持不变？"))
+          open(
+            change("note", null, "save", {
+              body: value.body,
+              title: value.title,
+              tags: value.tags,
+            }),
+          );
+      });
+    button(form, "关闭", () => {
+      if (canLeave()) {
+        close();
+        render();
+      }
+    });
+    if (stored) {
+      const row = data[kinds[kind]].find((x) => x.id === payload.id);
+      notice.textContent =
+        payload.id && row?.revision !== stored.baseRevision
+          ? "原记录已变化或删除，请对照当前记录，保存不会覆盖新版本。"
+          : "本地草稿，尚未正式保存";
+      dirty = true;
+    } else if (source || (!value.id && value.body)) protect(value);
+    else notice.textContent = "输入后自动保护本地草稿";
+    editor.scrollIntoView({ block: "nearest" });
+  }
+  function repair(row, kind, parent) {
+    const source = currentSource();
+    if (
+      row.documentId !== source.documentId ||
+      source.quoteSnapshot !== row.anchor.quoteSnapshot
+    )
+      throw Error("请选择原文档内相同摘录");
+    if (!confirm("只修复这条记录的位置，保留原摘录？")) return;
+    source.confirm = true;
+    return commit(
+      parent
+        ? change("note", parent, "reference", {
+            referenceId: row.id,
+            referenceRevision: row.revision,
+            source,
+          })
+        : change(kind, row, "save", { source }),
+    );
+  }
+  async function jump(row) {
+    if (page?.id !== row.documentId) await navigate(row.documentId);
+    if (signal.aborted || page?.id !== row.documentId) return;
+    const latest = [
+      ...data.annotations,
+      ...data.notes.flatMap((n) => n.references),
+    ].find((r) => r.id === row.id);
+    if (!latest) throw Error("来源已变化，请刷新");
+    focused = row.id;
+    draw();
+    page.reader.preview(latest.target);
+  }
+  function remove(parent, kind, row) {
+    button(parent, "删除" + types[kind], () => {
+      if (
+        confirm(
+          kind === "note"
+            ? "将笔记移入回收站？"
+            : "确认删除？其他独立记录会保留。",
+        )
+      )
+        return commit(change(kind, row, "delete"));
+    });
+  }
+  function render() {
+    list.replaceChildren();
+    try {
+      for (const d of drafts.list()) {
+        const row = element("div", list);
+        button(
+          row,
+          "恢复" +
+            types[d.payload.kind] +
+            "草稿 · " +
+            new Date(d.updated).toLocaleString(),
+          () => open(d.payload, d),
+        );
+        button(row, "丢弃", () => {
+          if (confirm("丢弃这份本地草稿？")) {
+            drafts.clear(d);
+            if (draft?.id === d.id) close();
+            render();
+          }
+        });
+      }
+    } catch {
+      notice.textContent = "本地草稿不可用，请注意保护输入内容。";
+    }
+    for (const kind of ["category", "tag"]) {
+      const group = element("details", list);
+      element("summary", group, kind === "tag" ? "笔记标签" : "批注分类");
+      const edit = (row) =>
+        open(
+          change(kind, row, "save", {
+            name: row?.name,
+            color: row?.color ?? defaults.color,
+            ...(kind === "category"
+              ? {
+                  description: row?.description,
+                  defaultStyle: row?.defaultStyle ?? defaults.style,
+                  archived: !!row?.archived,
+                }
+              : {}),
+          }),
+        );
+      button(group, "新建" + types[kind], () => edit());
+      for (const row of data[kinds[kind]]) {
+        const item = element(
+          "div",
+          group,
+          row.name + (row.archived ? " · 已归档" : ""),
+        );
+        button(item, "编辑", () => edit(row));
+        remove(item, kind, row);
+      }
+    }
+    const select = element("select", list);
+    select.setAttribute("aria-label", "筛选批注");
+    select.add(new Option("全部批注 · " + data.annotations.length, ""));
+    for (const c of data.categories) select.add(new Option(c.name, c.id));
+    select.value = filter;
+    filter = select.value;
+    select.onchange = () => {
+      filter = select.value;
+      render();
+    };
+    for (const a of data.annotations.filter(
+      (m) => !filter || m.categories.includes(filter),
+    )) {
+      const card = element("article", list);
+      card.className = "note-card";
+      const names = data.categories
+        .filter((c) => a.categories.includes(c.id))
+        .map((c) => c.name);
+      element("strong", card, [styles[a.style], ...names].join(" · "));
+      element("blockquote", card, a.anchor.quoteSnapshot);
+      button(
+        card,
+        a.target.resolutionState === "exact" ? "查看标记" : "位置失配",
+        () => jump(a),
+      );
+      button(card, "编辑批注", () =>
+        open(
+          change("annotation", a, "save", {
+            style: a.style,
+            color: a.color,
+            categories: a.categories,
+          }),
+        ),
+      );
+      button(card, "修复", () => repair(a, "annotation"));
+      remove(card, "annotation", a);
+    }
+    element("h4", list, "全部笔记 · " + data.notes.length);
+    for (const n of data.notes) {
+      const card = element("article", list);
+      card.className = "note-card";
+      element("strong", card, (n.favorite ? "★ " : "") + title(n));
+      element("div", card).innerHTML = markdown(n.body);
+      for (const tag of data.tags.filter((t) => n.tags.includes(t.id)))
+        element("small", card, "#" + tag.name + " ");
+      button(card, "编辑笔记", () =>
+        open(
+          change("note", n, "save", {
+            title: n.title,
+            body: n.body,
+            favorite: n.favorite,
+            tags: n.tags,
+          }),
+        ),
+      );
+      button(card, "追加选区", () => {
+        const source = currentSource();
+        const duplicate = n.references.some(
+          (r) =>
+            r.documentId === source.documentId &&
+            r.anchor.parseId === source.parseId &&
+            JSON.stringify(r.anchor.ranges) === JSON.stringify(source.ranges),
+        );
+        if (duplicate && !confirm("该位置已引用，仍要追加？")) return;
+        open(
+          change("note", n, "append", { source, confirmDuplicate: duplicate }),
+        );
+      });
+      remove(card, "note", n);
+      n.references.forEach((r, i) => {
+        const key = { referenceId: r.id, referenceRevision: r.revision };
+        const quote = element("blockquote", card, r.anchor.quoteSnapshot);
+        button(
+          quote,
+          r.source +
+            " · " +
+            (r.target.resolutionState === "exact"
+              ? "回到原文"
+              : r.target.resolutionState),
+          () => jump(r),
+        );
+        element("div", card).innerHTML = markdown(r.reflection);
+        button(card, "编辑思考", () =>
+          open(
+            change("note", n, "reference", {
+              ...key,
+              reflection: r.reflection,
+            }),
+          ),
+        );
+        if (i)
+          button(card, "上移", () => {
+            const order = n.references.map((v) => v.id);
+            [order[i - 1], order[i]] = [order[i], order[i - 1]];
+            return commit(change("note", n, "order", { order }));
+          });
+        button(card, "修复引用", () => repair(r, "note", n));
+        button(card, "移除引用", () => {
+          const thought =
+            r.reflection.trim() &&
+            confirm("将引用思考保留到正文？取消后可选择放弃思考。")
+              ? "keep"
+              : "discard";
+          if (
+            confirm(
+              "移除这条引用" +
+                (thought === "discard" && r.reflection ? "及思考" : "") +
+                "？",
+            )
+          )
+            return commit(change("note", n, "remove", { ...key, thought }));
+        });
+      });
+    }
+    draw();
+  }
+  button(toolbar, "新建笔记", () => open(change("note")));
+  button(toolbar, "刷新", refresh);
+  const toggle = button(toolbar, "隐藏引用提示", () => {
+    showRefs = !showRefs;
+    toggle.textContent = showRefs ? "隐藏引用提示" : "显示引用提示";
+    draw();
+  });
+  refresh().catch(warn);
+  return {
+    canLeave,
+    unprotected: () => unsafe,
+    quote: () =>
+      open(change("note", null, "save", { source: currentSource() })),
+    annotate: () =>
+      open(
+        change("annotation", null, "save", {
+          source: currentSource(),
+          ...defaults,
+        }),
+      ),
+    async attach(context) {
+      page = context;
+      layer = studyLayer(context);
+      context.signal.addEventListener("abort", () => {
+        if (page === context) {
+          page = null;
+          layer = null;
+          sequence++;
+          data.annotations = [];
+          render();
+        }
+      });
+      await refresh();
+    },
+  };
+}

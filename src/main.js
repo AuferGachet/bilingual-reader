@@ -1,6 +1,9 @@
+import { studyPanel } from "./study.js";
+import "./study.css";
 import { accountSession } from "./account-session.js";
 import {
   mountReader,
+  selectedAnchor,
   displayTranslation,
   bilingualMarkdown,
   parseFile,
@@ -29,6 +32,7 @@ pdfjs.GlobalWorkerOptions.workerSrc = worker;
 const $ = (s) => document.querySelector(s),
   left = $("#original"),
   right = $("#translated");
+let study = null;
 let isolated = false,
   readerSession = null,
   language = "zh-CN";
@@ -668,6 +672,7 @@ function resetView(next) {
   pdfTask?.destroy().catch(() => {});
   pdfTask = null;
   user = next;
+  study = null;
   currentDoc = quoteDraft = editorAnchor = null;
   libraryMode = "mine";
   libraryDocs = [];
@@ -705,6 +710,51 @@ function resetView(next) {
   renderNotes();
   updateAccount();
   setBusy(false);
+  if (user && isolated)
+    study = studyPanel({
+      api,
+      owner: user.id,
+      signal: sessionScope.signal,
+      status,
+      markdown: (text) =>
+        DOMPurify.sanitize(marked.parse(text), {
+          ALLOWED_TAGS: [
+            "p",
+            "br",
+            "strong",
+            "em",
+            "del",
+            "a",
+            "pre",
+            "code",
+            "blockquote",
+            "ul",
+            "ol",
+            "li",
+            "h1",
+            "h2",
+            "h3",
+            "h4",
+            "h5",
+            "h6",
+            "hr",
+            "table",
+            "thead",
+            "tbody",
+            "tr",
+            "th",
+            "td",
+          ],
+          ALLOWED_ATTR: ["href", "title"],
+          ALLOW_DATA_ATTR: false,
+          ALLOW_ARIA_ATTR: false,
+        }),
+      reveal() {
+        $("#show-notes").checked = true;
+        updateColumns();
+      },
+      navigate: loadDocument,
+    });
   status(user ? "" : "已清除本地阅读视图，请重新登录。");
 }
 function lastDocument() {
@@ -716,15 +766,30 @@ function lastDocument() {
     "example-md"
   );
 }
-window.addEventListener("focus", async () => {
-  if (!user) return;
+let initialized = false,
+  checking = false;
+async function checkIdentity() {
+  if (!initialized || checking || $("#login-form button").disabled) return;
+  checking = true;
   const { signal } = sessionScope;
   try {
     const next = (await api("/session")).user;
-    if (!signal.aborted && next?.id !== user?.id) sessionScope.reset(next);
+    if (!signal.aborted && next?.id !== user?.id) {
+      sessionScope.reset(next);
+      if (next) {
+        $("#login").close();
+        await loadDocument(lastDocument());
+      }
+    }
   } catch (e) {
     if (!signal.aborted) status(e.message);
+  } finally {
+    checking = false;
   }
+}
+window.addEventListener("focus", checkIdentity);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) checkIdentity();
 });
 function updateAccount() {
   $("#account").textContent = user
@@ -784,6 +849,7 @@ $("#login-form").onsubmit = async (e) => {
   }
 };
 function canLeave() {
+  if (study) return study.canLeave();
   return (
     !$("#note-body").value.trim() ||
     confirm("当前笔记尚未保存，是否放弃草稿并继续？")
@@ -870,7 +936,11 @@ async function loadDocument(id) {
   setBusy(true);
   status("正在打开文档与笔记…");
   try {
-    if (isolated && !id.startsWith("example-")) return await openVersion(id);
+    if (isolated && user) {
+      if (id.startsWith("example-"))
+        await api("/v2/examples/" + id, { method: "POST", body: {} });
+      return await openVersion(id);
+    }
     const data = await api("/documents/" + id);
     detachReader();
     const file = await api(`/documents/${id}/file`, {}, true);
@@ -1007,6 +1077,14 @@ function editNote(n) {
   $("#note-body").focus();
 }
 $("#quote-note").onclick = () => {
+  if (study) {
+    try {
+      study.quote();
+    } catch (e) {
+      status(e.message);
+    }
+    return;
+  }
   if (!requireLogin()) return;
   if (!currentDoc) {
     status("请先保存或打开文档库中的文档");
@@ -1059,6 +1137,14 @@ $("#note-form").onsubmit = async (e) => {
 };
 $("#annotate").onclick = async () => {
   const account = sessionScope.signal;
+  if (study) {
+    try {
+      study.annotate();
+    } catch (e) {
+      status(e.message);
+    }
+    return;
+  }
   if (!requireLogin()) return;
   if (!currentDoc || !quoteDraft) {
     status("请打开已保存文档，并选中原文");
@@ -1133,7 +1219,7 @@ function renderNotes() {
     card.append(ref, body, time, actions);
     list.append(card);
   }
-  if (!notes.length) {
+  if (!notes.length && !study) {
     const p = document.createElement("p");
     p.className = "empty-notes";
     p.textContent = user
@@ -1143,7 +1229,7 @@ function renderNotes() {
   }
 }
 window.addEventListener("beforeunload", (e) => {
-  if ($("#note-body").value.trim()) {
+  if (study?.unprotected() || $("#note-body").value.trim()) {
     e.preventDefault();
     e.returnValue = "";
   }
@@ -1154,6 +1240,7 @@ window.addEventListener("beforeunload", (e) => {
     isolated =
       session.isolatedReader === true &&
       !new URLSearchParams(location.search).has("legacy");
+    initialized = true;
     if (session.user) sessionScope.reset(session.user);
     await loadDocument(lastDocument());
   } catch (e) {
@@ -1189,7 +1276,7 @@ async function openVersion(id) {
   closeEditor();
   renderNotes();
   applyAnnotations();
-  $("#quote-note").hidden = $("#annotate").hidden = true;
+  $("#quote-note").hidden = $("#annotate").hidden = false;
   if (pdfTask) {
     await pdfTask.destroy();
     account.throwIfAborted();
@@ -1213,6 +1300,13 @@ async function openVersion(id) {
     if (busy && lang !== language) return;
     language = lang;
     for (const s of segments) {
+      const preset = doc.defaults?.find((d) => d.id === s.id);
+      if (
+        preset?.translation &&
+        (s.raw ?? s.text).replace(/\s+/g, " ").trim() ===
+          preset.text.replace(/\s+/g, " ").trim()
+      )
+        s.publicTranslation = preset.translation;
       displayTranslation(s, translations, parse.id, lang);
       s.stale = staleKeys.some((k) => k.key === s.id && k.language === lang);
     }
@@ -1227,7 +1321,7 @@ async function openVersion(id) {
         ? "部分内容只能定位到段落或页面。"
         : "已加载保存的解析快照。",
   );
-  await mountReader({
+  const reader = await mountReader({
     api: (route, options) => api(route, { ...options, signal }),
     left,
     parse,
@@ -1244,26 +1338,28 @@ async function openVersion(id) {
         true,
       );
     },
-    async reparse() {
-      if (busy) return;
-      setBusy(true);
-      try {
-        const snapshot = await parseFile(await original(), doc.name, pdfjs);
-        await api(path + "/parse-versions", {
-          signal,
-          method: "POST",
-          body: {
-            parseId: parse.id,
-            revision: doc.revision,
-            snapshot,
-            operationId: crypto.randomUUID(),
-          },
-        });
-        await openVersion(id);
-      } finally {
-        if (!account.aborted) setBusy(false);
-      }
-    },
+    reparse: doc.public
+      ? null
+      : async function () {
+          if (busy) return;
+          setBusy(true);
+          try {
+            const snapshot = await parseFile(await original(), doc.name, pdfjs);
+            await api(path + "/parse-versions", {
+              signal,
+              method: "POST",
+              body: {
+                parseId: parse.id,
+                revision: doc.revision,
+                snapshot,
+                operationId: crypto.randomUUID(),
+              },
+            });
+            await openVersion(id);
+          } finally {
+            if (!account.aborted) setBusy(false);
+          }
+        },
     async translateSelection(ranges) {
       if (busy) return;
       await readConfig();
@@ -1317,5 +1413,14 @@ async function openVersion(id) {
         }
       }
     },
+  });
+  signal.throwIfAborted();
+  await study.attach({
+    id,
+    left,
+    parse,
+    signal,
+    reader,
+    selection: () => selectedAnchor(parse, preciseSelection, left),
   });
 }

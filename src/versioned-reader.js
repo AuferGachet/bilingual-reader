@@ -402,9 +402,11 @@ export async function mountReader({
   });
   button("返回阅读", () => reader.back());
   button("翻译选区", () => translateSelection(getSelection().ranges));
-  button("重新解析", async () => {
-    if (confirm("创建新解析版本？原有译文将保留在旧版本中。")) await reparse();
-  });
+  if (reparse)
+    button("重新解析", async () => {
+      if (confirm("创建新解析版本？原有译文将保留在旧版本中。"))
+        await reparse();
+    });
   const headings = parse.segments.filter((s) => s.heading);
   if (headings.length) {
     const toc = document.createElement("select");
@@ -458,6 +460,7 @@ export async function mountReader({
   }
   reader.restore();
   await list();
+  return reader;
 }
 
 export function bilingualMarkdown(segments) {
@@ -486,6 +489,8 @@ export function displayTranslation(segment, records, parseId, language) {
     if (t.range) ranges.set(t.range.start + ":" + t.range.end, t);
     else full = t;
   }
+  if (!full && language === "zh-CN" && segment.publicTranslation)
+    full = { translation: segment.publicTranslation };
   const valid = full ?? [...ranges.values()].at(-1);
   segment.partial = !!valid?.range;
   segment.translation =
