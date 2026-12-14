@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { rmSync, unlinkSync } from "node:fs";
+import { chmodSync, rmSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { createRequire } from "node:module";
 import {
@@ -109,6 +109,39 @@ test("startup rejects checksum drift, unknown versions and missing history", (t)
     "PRAGMA user_version=2; DELETE FROM schema_migrations WHERE version=1",
   );
   assert.throws(() => openIsolatedDatabase(directory), /incomplete/);
+});
+
+const posixOnly = {
+  skip: process.platform === "win32" || typeof process.geteuid !== "function",
+};
+
+test(
+  "reopen rejects group or other access until permissions are private",
+  posixOnly,
+  (t) => {
+    const conn = fixture(t);
+    conn.close();
+    try {
+      for (const mode of [0o750, 0o701, 0o777]) {
+        chmodSync(conn.directory, mode);
+        assert.throws(
+          () => openIsolatedDatabase(conn.directory),
+          /must be private/,
+        );
+      }
+    } finally {
+      chmodSync(conn.directory, 0o700);
+    }
+    openIsolatedDatabase(conn.directory).close();
+  },
+);
+
+test("reopen rejects a different effective owner", posixOnly, (t) => {
+  const conn = fixture(t);
+  conn.close();
+  const otherUid = process.geteuid() + 1;
+  t.mock.method(process, "geteuid", () => otherUid);
+  assert.throws(() => openIsolatedDatabase(conn.directory), /directory owner/);
 });
 
 test("isolation rejects arbitrary paths and never replaces a missing file on reopen", (t) => {

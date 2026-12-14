@@ -19,12 +19,22 @@ export function openIsolatedDatabase(directory) {
   const root = realpathSync(tmpdir());
   const create = directory === undefined;
   const dir = create ? mkdtempSync(join(root, "rrc-b0-")) : resolve(directory);
-  if (
-    dirname(dir) !== root ||
-    !/^rrc-b0-[a-zA-Z0-9]{6}$/.test(basename(dir)) ||
-    !lstatSync(dir).isDirectory()
-  )
+  if (dirname(dir) !== root || !/^rrc-b0-[a-zA-Z0-9]{6}$/.test(basename(dir)))
     throw new Error("Expected an isolated B0 directory");
+  const sandbox = lstatSync(dir);
+  if (!sandbox.isDirectory())
+    throw new Error("Expected an isolated B0 directory");
+  // Windows ACLs are not represented by POSIX uid and mode bits.
+  if (
+    !create &&
+    process.platform !== "win32" &&
+    typeof process.geteuid === "function"
+  ) {
+    if (sandbox.uid !== process.geteuid())
+      throw new Error("Unexpected isolated directory owner");
+    if ((sandbox.mode & 0o077) !== 0)
+      throw new Error("Isolated directory must be private");
+  }
   const file = join(dir, "rrc.sqlite3");
   if (!create) {
     const stat = lstatSync(file);
