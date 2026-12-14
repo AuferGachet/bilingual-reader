@@ -35,6 +35,7 @@ const change = (kind, row, action = "save", more = {}) => ({
 });
 
 export function studyPanel({
+  safety,
   api,
   owner,
   signal,
@@ -64,12 +65,9 @@ export function studyPanel({
     pending = null,
     saving = false,
     unsafe = false;
-  const defaultKey = "reader:mark:" + owner;
-  let defaults = { style: "highlight", color: "#c28140" };
+  const defaults = safety.defaults;
   try {
     drafts = localDrafts(owner);
-    const prefs = JSON.parse(localStorage.getItem(defaultKey));
-    if (prefs && Object.hasOwn(styles, prefs.style)) defaults = prefs;
   } catch {
     notice.textContent = "无法访问本地草稿，请勿离开。";
   }
@@ -296,11 +294,9 @@ export function studyPanel({
       if (kind === "annotation") {
         input("style", "样式", "", styles);
         links("categories", data.categories);
-        button(form, "设为新批注默认样式", () => {
-          const option = { style: value.style, color: value.color };
-          localStorage.setItem(defaultKey, JSON.stringify(option));
-          defaults = option;
-          notice.textContent = "本机默认样式已更新，历史批注保持不变";
+        button(form, "设为新批注默认样式", async () => {
+          await safety.save({ style: value.style, color: value.color });
+          notice.textContent = "账号默认样式已同步，历史批注保持不变";
         });
       }
       input("color", "自定义颜色", "color");
@@ -374,14 +370,25 @@ export function studyPanel({
   }
   function remove(parent, kind, row) {
     button(parent, "删除" + types[kind], () => {
-      if (
-        confirm(
-          kind === "note"
-            ? "将笔记移入回收站？"
-            : "确认删除？其他独立记录会保留。",
-        )
-      )
-        return commit(change(kind, row, "delete"));
+      const message =
+        kind === "note"
+          ? "将笔记移入回收站？暂时隐藏 " +
+            row.references.length +
+            " 条引用和 " +
+            row.tags.length +
+            " 个标签关联，独立批注保留。"
+          : kind === "category"
+            ? "删除分类将解除 " + row.impact + " 条关联，批注及其余分类保留。"
+            : "确认删除？其他独立记录会保留。";
+      if (confirm(message))
+        return commit(
+          change(
+            kind,
+            row,
+            "delete",
+            kind === "category" ? { impact: row.impact } : {},
+          ),
+        );
     });
   }
   function render() {
@@ -527,15 +534,25 @@ export function studyPanel({
       n.references.forEach((r, i) => {
         const key = { referenceId: r.id, referenceRevision: r.revision };
         const quote = element("blockquote", card, r.anchor.quoteSnapshot);
-        button(
-          quote,
-          r.source +
-            " · " +
-            (r.target.resolutionState === "exact"
-              ? "回到原文"
-              : r.target.resolutionState),
-          () => jump(r),
-        );
+        if (["unavailable", "deleted"].includes(r.target.resolutionState))
+          element(
+            "small",
+            quote,
+            r.source +
+              (r.target.resolutionState === "deleted"
+                ? " · 来源已永久删除"
+                : " · 来源在回收站"),
+          );
+        else
+          button(
+            quote,
+            r.source +
+              " · " +
+              (r.target.resolutionState === "exact"
+                ? "回到原文"
+                : r.target.resolutionState),
+            () => jump(r),
+          );
         element("div", card).innerHTML = markdown(r.reflection);
         button(card, "编辑思考", () =>
           open(
@@ -581,6 +598,7 @@ export function studyPanel({
   refresh().catch(warn);
   return {
     canLeave,
+    refresh,
     unprotected: () => unsafe,
     quote: () =>
       open(change("note", null, "save", { source: currentSource() })),

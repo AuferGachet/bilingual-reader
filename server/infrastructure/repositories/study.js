@@ -63,7 +63,10 @@ export function studyFor({
     function source(row) {
       const { doc: id, body } = location(row.id);
       const anchor = JSON.parse(body);
-      const d = doc(id, true);
+      const d =
+        anchor.resolutionState === "deleted"
+          ? { status: "deleted" }
+          : doc(id, true);
       if (d.status === "active" && !parses.has(id)) parses.set(id, version(id));
       return {
         ...row,
@@ -84,11 +87,11 @@ export function studyFor({
         references: refs(n.id).map(source),
       })),
       annotations: all(
-        "SELECT a.* FROM annotations a JOIN study_anchors s USING(owner,id) WHERE a.owner=? AND s.doc=?",
+        "SELECT a.* FROM annotations a JOIN study_anchors s USING(owner,id) WHERE a.owner=? AND s.doc=? AND EXISTS (SELECT 1 FROM documents d WHERE d.owner=a.owner AND d.id=s.doc AND d.status='active')",
         documentId ?? "",
       ).map((a) => ({ ...source(a), categories: links(a.id) })),
       categories: all(
-        "SELECT * FROM annotation_categories WHERE owner=? ORDER BY name",
+        "SELECT *, (SELECT count(*) FROM annotation_category_links WHERE owner=annotation_categories.owner AND category=annotation_categories.id) AS impact FROM annotation_categories WHERE owner=? ORDER BY name",
       ),
       tags: all("SELECT * FROM note_tags WHERE owner=? ORDER BY name"),
     };
@@ -139,7 +142,7 @@ export function studyFor({
     )
       invalid("重复引用，请确认是否继续追加");
     run(
-      "INSERT INTO note_references VALUES(?,?,?,?,?,?,1)",
+      "INSERT INTO note_references(owner,id,note,source,reflection,ordinal,revision) VALUES(?,?,?,?,?,?,1)",
       key,
       id,
       name,
@@ -222,6 +225,7 @@ export function studyFor({
     if (old) update("notes", "updated=?,revision=revision+1", stamp, id);
   }
   function mark(id, x, old) {
+    if (old) doc(location(id).doc);
     if (x.action === "delete") {
       run("DELETE FROM annotations WHERE owner=? AND id=?", id);
       run("DELETE FROM study_anchors WHERE owner=? AND id=?", id);
@@ -238,7 +242,13 @@ export function studyFor({
       c = color(x.color ?? old?.color);
     if (old)
       update("annotations", "style=?,color=?,revision=revision+1", s, c, id);
-    else run("INSERT INTO annotations VALUES(?,?,?,?,1)", id, s, c);
+    else
+      run(
+        "INSERT INTO annotations(owner,id,style,color,revision) VALUES(?,?,?,?,1)",
+        id,
+        s,
+        c,
+      );
     if (x.categories !== undefined) {
       const prior = links(id);
       run(
@@ -263,6 +273,16 @@ export function studyFor({
   }
   function label(table, id, x, old) {
     if (x.action === "delete") {
+      if (
+        table === "annotation_categories" &&
+        x.impact !== undefined &&
+        x.impact !==
+          get(
+            "SELECT count(*) AS n FROM annotation_category_links WHERE owner=? AND category=?",
+            id,
+          ).n
+      )
+        fail(409, "关联数量已变化，请重新确认");
       if (table === "note_tags")
         bumpLinks("notes", "note", "note_tag_links", "tag", id);
       else
@@ -291,7 +311,13 @@ export function studyFor({
     if (table === "note_tags") {
       if (old)
         update("note_tags", "name=?,color=?,revision=revision+1", name, c, id);
-      else run("INSERT INTO note_tags VALUES(?,?,?,?,1)", id, name, c);
+      else
+        run(
+          "INSERT INTO note_tags(owner,id,name,color,revision) VALUES(?,?,?,?,1)",
+          id,
+          name,
+          c,
+        );
     } else {
       const desc = text(x.description ?? old?.description ?? "", 1000),
         s = style(x.defaultStyle ?? old?.defaultStyle ?? "highlight"),
@@ -309,7 +335,7 @@ export function studyFor({
         );
       else
         run(
-          "INSERT INTO annotation_categories VALUES(?,?,?,?,?,?,?,1)",
+          "INSERT INTO annotation_categories(owner,id,name,description,color,defaultStyle,archived,revision) VALUES(?,?,?,?,?,?,?,1)",
           id,
           name,
           desc,
