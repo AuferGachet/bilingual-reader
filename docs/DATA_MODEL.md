@@ -74,7 +74,7 @@ erDiagram
     ANNOTATION ||--o{ ANNOTATION_CATEGORY_LINK : classified
     ANNOTATION_CATEGORY ||--o{ ANNOTATION_CATEGORY_LINK : categorizes
     NOTE ||--o{ NOTE_RELATION : from
-    NOTE ||--o{ NOTE_RELATION : to
+    NOTE ||--o{ NOTE_RELATION : "to"
     RELATION_TYPE ||--o{ NOTE_RELATION : defines
     PARSE_VERSION ||--o{ TRANSLATION : source
 ```
