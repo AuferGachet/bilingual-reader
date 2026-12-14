@@ -93,22 +93,20 @@ export function studyFor({
       tags: all("SELECT * FROM note_tags WHERE owner=? ORDER BY name"),
     };
   }
-  function locate(id, source, repair = false) {
+  function locate(id, source, action = "create") {
     if (!source || typeof source !== "object") invalid();
     const d = active(text(source.documentId, 100), source.parseId);
     const a = anchorFor(version(d.id), source);
     if (a.resolutionState !== "exact") invalid("无法验证原文范围");
-    if (repair) {
+    if (action !== "create") {
       const old = location(id),
         before = JSON.parse(old.body);
-      if (
-        source.confirm !== true ||
-        old.doc !== d.id ||
-        before.quoteSnapshot !== a.quoteSnapshot
-      )
-        invalid("修复需确认同文档的相同原文");
+      if (source.confirm !== true || old.doc !== d.id)
+        invalid("请确认同一文档内的新位置");
+      if (action === "repair" && before.quoteSnapshot !== a.quoteSnapshot)
+        invalid("修复需确认相同原文");
       const history = JSON.parse(old.history);
-      history.push({ before, confirmedAt: now() });
+      history.push({ action, before, after: a, confirmedAt: now() });
       update(
         "study_anchors",
         "parse=?,body=?,history=?",
@@ -166,7 +164,7 @@ export function studyFor({
       run("DELETE FROM note_references WHERE owner=? AND id=?", r.id);
       run("DELETE FROM study_anchors WHERE owner=? AND id=?", r.id);
     } else {
-      if (x.source) locate(r.id, x.source, true);
+      if (x.source) locate(r.id, x.source, "repair");
       update(
         "note_references",
         "reflection=?,revision=revision+1",
@@ -202,6 +200,8 @@ export function studyFor({
         }
       }
       if (!old && x.source) append(id, x);
+      // Following a confirmed create, edit its thought and body atomically.
+      if (old && x.referenceId) editReference(id, x);
     } else if (x.action === "append") append(id, x);
     else if (["reference", "remove"].includes(x.action)) editReference(id, x);
     else if (x.action === "order") {
@@ -227,8 +227,13 @@ export function studyFor({
       run("DELETE FROM study_anchors WHERE owner=? AND id=?", id);
       return;
     }
+    if (x.action === "adjustRange") {
+      locate(id, x.source, "adjustRange");
+      update("annotations", "revision=revision+1", id);
+      return;
+    }
     if (x.action !== "save") invalid();
-    if (!old || x.source) locate(id, x.source, !!old);
+    if (!old || x.source) locate(id, x.source, old ? "repair" : "create");
     const s = style(x.style ?? old?.style),
       c = color(x.color ?? old?.color);
     if (old)

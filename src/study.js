@@ -1,3 +1,4 @@
+import { submitEdit } from "./study-submit.js";
 import { localDrafts } from "./local-drafts.js";
 import { styles } from "./mark-styles.js";
 import { studyLayer } from "./study-layer.js";
@@ -60,7 +61,7 @@ export function studyPanel({
     focused;
   let drafts,
     draft,
-    dirty = false,
+    pending = null,
     saving = false,
     unsafe = false;
   const defaultKey = "reader:mark:" + owner;
@@ -127,15 +128,17 @@ export function studyPanel({
   function close() {
     editor.replaceChildren();
     draft = null;
-    dirty = false;
+    pending = null;
     unsafe = false;
   }
-  function protect(value) {
-    dirty = true;
+  function protect(value, snapshot = pending) {
     try {
-      draft = drafts.save(value, draft);
+      draft = drafts.save(value, draft, snapshot);
+      pending = snapshot;
       unsafe = false;
-      notice.textContent = "仅本机草稿 · 清理浏览器会丢失";
+      notice.textContent = pending
+        ? "上次提交待确认，后续编辑已保存在本机"
+        : "仅本机草稿 · 清理浏览器会丢失";
     } catch {
       unsafe = true;
       notice.textContent = "草稿保护失败，请复制内容后再离开。";
@@ -143,18 +146,28 @@ export function studyPanel({
   }
   async function commit(value, editing = false) {
     if (saving || signal.aborted) return;
-    const request = { operationId: crypto.randomUUID(), ...value };
-    if (editing && !dirty) protect(request);
-    const submitted = draft;
     saving = true;
-    notice.textContent = "保存中…";
+    notice.textContent = pending && editing ? "正在确认上次提交…" : "保存中…";
     try {
-      await api("/v2/study", { method: "POST", body: request });
+      const send = (body) => api("/v2/study", { method: "POST", body });
+      if (editing) {
+        await submitEdit(value, pending, {
+          send,
+          readNote: async (id) =>
+            (await api("/v2/study")).notes.find((n) => n.id === id),
+          checkpoint(payload, snapshot) {
+            signal.throwIfAborted();
+            protect(payload, snapshot);
+            if (unsafe) throw Error("无法保护提交快照，请复制内容后重试");
+            if (snapshot) notice.textContent = "保存中…";
+          },
+        });
+      } else await send({ operationId: crypto.randomUUID(), ...value });
       if (signal.aborted) return;
       let cleanupFailed = false;
-      if (editing && submitted === draft) {
+      if (editing) {
         try {
-          drafts?.clear(submitted);
+          drafts?.clear(draft);
         } catch {
           cleanupFailed = true;
         }
@@ -208,6 +221,7 @@ export function studyPanel({
     close();
     reveal();
     draft = stored;
+    pending = stored?.pending ?? null;
     const value = {
       ...payload,
       operationId: payload.operationId ?? crypto.randomUUID(),
@@ -270,7 +284,7 @@ export function studyPanel({
           preview.innerHTML = markdown(value.body || "");
         });
       }
-      if (source || action === "reference")
+      if (source || action === "reference" || value.referenceId)
         input("reflection", "摘录思考", "textarea");
     } else {
       if (kind !== "annotation") input("name", "名称");
@@ -318,11 +332,11 @@ export function studyPanel({
     });
     if (stored) {
       const row = data[kinds[kind]].find((x) => x.id === payload.id);
-      notice.textContent =
-        payload.id && row?.revision !== stored.baseRevision
+      notice.textContent = pending
+        ? "上次提交待确认，保存时先核对结果"
+        : payload.id && row?.revision !== stored.baseRevision
           ? "原记录已变化或删除，请对照当前记录，保存不会覆盖新版本。"
           : "本地草稿，尚未正式保存";
-      dirty = true;
     } else if (source || (!value.id && value.body)) protect(value);
     else notice.textContent = "输入后自动保护本地草稿";
     editor.scrollIntoView({ block: "nearest" });
@@ -457,6 +471,25 @@ export function studyPanel({
         ),
       );
       button(card, "修复", () => repair(a, "annotation"));
+      button(card, "调整范围", () => {
+        const source = currentSource();
+        if (source.documentId !== a.documentId)
+          throw Error("请在原文档内重新选择文字");
+        if (
+          !confirm(
+            "只调整这条批注的范围？\n原摘录：" +
+              a.anchor.quoteSnapshot +
+              "\n新摘录：" +
+              source.quoteSnapshot,
+          )
+        )
+          return;
+        return commit(
+          change("annotation", a, "adjustRange", {
+            source: { ...source, confirm: true },
+          }),
+        );
+      });
       remove(card, "annotation", a);
     }
     element("h4", list, "全部笔记 · " + data.notes.length);

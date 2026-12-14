@@ -8,14 +8,15 @@ export function localDrafts(owner, storage = localStorage) {
       .filter((d) => d?.owner === owner)
       .sort((a, b) => b.updated - a.updated);
   }
-  function save(payload, previous) {
+  function save(payload, previous, pending) {
     // Publish a new immutable key before removing just the version we edited.
     // Concurrent tabs can fork without a check-then-overwrite race.
     const draft = {
       owner,
       id: crypto.randomUUID(),
       baseRevision: payload.revision,
-      payload,
+      payload: structuredClone(payload),
+      pending: structuredClone(pending),
       updated: Date.now(),
     };
     storage.setItem(prefix + draft.id, JSON.stringify(draft));

@@ -1,3 +1,4 @@
+import { submitEdit } from "../src/study-submit.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, rmSync } from "node:fs";
@@ -390,4 +391,189 @@ test("separate connections fence stale marks, tag edits and late reference remov
   } finally {
     second.close();
   }
+});
+
+// Lose the reply only after SQLite has committed, then recreate the editor
+// from a serialized draft (including the still-unacknowledged payload).
+function lostReply(repo) {
+  const calls = [];
+  let saved,
+    dropAt = 1;
+  const options = {
+    send: async (request) => {
+      calls.push(structuredClone(request));
+      const receipt = repo.mutateStudy(request);
+      if (calls.length === dropAt) {
+        throw Error("reply lost");
+      }
+      return receipt;
+    },
+    readNote: async (id) => repo.study().notes.find((n) => n.id === id),
+    checkpoint: (payload, pending) => {
+      saved = JSON.stringify({ payload, pending });
+    },
+  };
+  return {
+    calls,
+    save: (input) => submitEdit(input, null, options),
+    retry: (changes = {}) => {
+      const { payload, pending } = JSON.parse(saved);
+      if (Object.keys(changes).length)
+        Object.assign(payload, changes, { operationId: op() });
+      return submitEdit(payload, pending, options);
+    },
+    dropAgain: () => {
+      dropAt = calls.length + 2;
+    },
+    draft: () => JSON.parse(saved),
+  };
+}
+test("lost note creation receipt survives reload, further edits and repeated response loss", async (t) => {
+  const { a } = await setup(t),
+    client = lostReply(a);
+  await assert.rejects(
+    client.save(create("note", { body: "first" })),
+    /reply lost/,
+  );
+  const [{ id }] = a.study().notes;
+  await client.retry({ body: "second" });
+  assert.deepEqual(client.calls[1], client.calls[0]);
+  assert.equal(client.calls[2].id, id);
+  assert.equal(client.calls[2].revision, 1);
+  assert.notEqual(client.calls[2].operationId, client.calls[0].operationId);
+  assert.equal(a.study().notes.length, 1);
+  assert.equal(a.study().notes[0].body, "second");
+  client.dropAgain();
+  await assert.rejects(client.retry({ body: "third" }), /reply lost/);
+  assert.equal(a.study().notes[0].body, "third");
+  await client.retry({ body: "fourth" });
+  assert.equal(a.study().notes[0].body, "fourth");
+  assert.equal(a.study().notes.length, 1);
+});
+test("lost quote creation and append receipts update thoughts without duplicating either source", async (t) => {
+  const { a, source, other } = await setup(t),
+    first = lostReply(a);
+  await assert.rejects(
+    first.save(create("note", { source, reflection: "initial" })),
+    /reply lost/,
+  );
+  const note = await first.retry({ body: "body", reflection: "first thought" });
+  const second = lostReply(a);
+  await assert.rejects(
+    second.save(
+      edit("note", note, "append", { source: other, reflection: "initial" }),
+    ),
+    /reply lost/,
+  );
+  const before = a.study().notes[0].references;
+  await second.retry({ reflection: "second thought" });
+  const [after] = a.study().notes;
+  assert.equal(after.body, "body");
+  assert.deepEqual(
+    after.references.map((r) => r.id),
+    before.map((r) => r.id),
+  );
+  assert.deepEqual(
+    after.references.map((r) => r.reflection),
+    ["first thought", "second thought"],
+  );
+  assert.equal(second.calls[2].action, "reference");
+  assert.equal(second.calls[2].referenceId, before[1].id);
+});
+test("pending snapshot remains separate from draft edits and cannot overwrite concurrent changes", async (t) => {
+  const { a, source } = await setup(t),
+    client = lostReply(a);
+  const request = create("note", { source, body: "old" });
+  await assert.rejects(client.save(request), /reply lost/);
+  const entries = new Map(),
+    store = localDrafts(alice, {
+      get length() {
+        return entries.size;
+      },
+      key: (i) => [...entries.keys()][i],
+      getItem: (key) => entries.get(key),
+      setItem: (key, v) => entries.set(key, v),
+      removeItem: (key) => entries.delete(key),
+    });
+  const previous = store.save(request, null, client.draft().pending);
+  request.body = "unsaved";
+  request.operationId = op();
+  store.save(request, previous, previous.pending);
+  const [draft] = store.list();
+  assert.equal(draft.payload.body, "unsaved");
+  assert.equal(draft.pending.body, "old");
+  const n = a.study().notes[0];
+  a.mutateStudy(edit("note", n, "save", { body: "remote" }));
+  await assert.rejects(client.retry({ body: "unsaved" }), { status: 409 });
+  assert.equal(a.study().notes.length, 1);
+  assert.equal(a.study().notes[0].body, "remote");
+  assert.equal(store.list()[0].payload.body, "unsaved");
+});
+test("range adjustment requires confirmation and preserves metadata, history and independent quotes", async (t) => {
+  const { a, b, c, source, other } = await setup(t),
+    write = a.mutateStudy;
+  const category = write(create("category", { name: "important" }));
+  write(create("note", { source, body: "unchanged" }));
+  const mark = write(
+    create("annotation", {
+      source,
+      style: "dotted",
+      color: "#226688",
+      categories: [category.id],
+    }),
+  );
+  const initial = a.study(source.documentId);
+  const moved = {
+    ...source,
+    quoteSnapshot: "Other",
+    ranges: [{ segmentKey: "s1", start: 0, end: 5, exact: "Other" }],
+    confirm: true,
+  };
+  const adjust = edit("annotation", mark, "adjustRange", { source: moved });
+  assert.throws(
+    () => write(edit("annotation", mark, "save", { source: moved })),
+    /相同原文/,
+  );
+  assert.throws(
+    () =>
+      write(
+        edit("annotation", mark, "adjustRange", {
+          source: { ...moved, confirm: false },
+        }),
+      ),
+    /确认/,
+  );
+  assert.throws(
+    () =>
+      write(
+        edit("annotation", mark, "adjustRange", {
+          source: { ...other, confirm: true },
+        }),
+      ),
+    { status: 400 },
+  );
+  assert.throws(() => b.mutateStudy(adjust), { status: 404 });
+  const result = write(adjust);
+  assert.deepEqual(write(adjust), result);
+  assert.throws(() => write({ ...adjust, operationId: op() }), { status: 409 });
+  const changed = a.study(source.documentId),
+    [annotation] = changed.annotations;
+  assert.deepEqual(changed.notes, initial.notes);
+  assert.equal(annotation.id, mark.id);
+  assert.equal(annotation.revision, 2);
+  assert.equal(annotation.style, "dotted");
+  assert.equal(annotation.color, "#226688");
+  assert.deepEqual(annotation.categories, [category.id]);
+  assert.equal(annotation.anchor.quoteSnapshot, "Other");
+  assert.deepEqual(annotation.target.ranges, moved.ranges);
+  const history = JSON.parse(
+    c.db
+      .prepare("SELECT history FROM study_anchors WHERE owner=? AND id=?")
+      .pluck()
+      .get(alice, mark.id),
+  );
+  assert.equal(history.length, 1);
+  assert.equal(history[0].action, "adjustRange");
+  assert.equal(history[0].before.quoteSnapshot, "echo");
+  assert.equal(history[0].after.quoteSnapshot, "Other");
 });
