@@ -1,3 +1,5 @@
+import { safetyPanel } from "./safety.js";
+import "./safety.css";
 import { studyPanel } from "./study.js";
 import "./study.css";
 import { accountSession } from "./account-session.js";
@@ -32,7 +34,8 @@ pdfjs.GlobalWorkerOptions.workerSrc = worker;
 const $ = (s) => document.querySelector(s),
   left = $("#original"),
   right = $("#translated");
-let study = null;
+let study = null,
+  safety = null;
 let isolated = false,
   readerSession = null,
   language = "zh-CN";
@@ -673,6 +676,7 @@ function resetView(next) {
   pdfTask = null;
   user = next;
   study = null;
+  safety = null;
   currentDoc = quoteDraft = editorAnchor = null;
   libraryMode = "mine";
   libraryDocs = [];
@@ -710,8 +714,48 @@ function resetView(next) {
   renderNotes();
   updateAccount();
   setBusy(false);
-  if (user && isolated)
+  if (user && isolated) {
+    safety = safetyPanel({
+      owner: user.id,
+      api,
+      signal: sessionScope.signal,
+      status,
+      updateColumns,
+      async onChange(item, action) {
+        const { signal } = sessionScope;
+        if (
+          item.kind === "document" &&
+          item.id === currentDoc?.id &&
+          action !== "restore"
+        ) {
+          detachReader();
+          currentDoc = null;
+          segments = [];
+          preciseSelection = [];
+          selected = [];
+          quoteDraft = null;
+          left.replaceChildren();
+          right.replaceChildren();
+          $("#note-list").replaceChildren();
+          for (const id of [
+            "title",
+            "meta",
+            "progress",
+            "selection-hint",
+            "note-count",
+          ])
+            $("#" + id).textContent = "";
+          for (const key of ["source", "target", "annotations"])
+            paint("reader-" + key, []);
+          await loadDocument("example-md");
+        }
+        signal.throwIfAborted();
+        await study.refresh();
+        if (!signal.aborted && $("#library").open) await showLibrary("mine");
+      },
+    });
     study = studyPanel({
+      safety,
       api,
       owner: user.id,
       signal: sessionScope.signal,
@@ -755,9 +799,11 @@ function resetView(next) {
       },
       navigate: loadDocument,
     });
+  }
   status(user ? "" : "已清除本地阅读视图，请重新登录。");
 }
 function lastDocument() {
+  if (safety?.home === "example") return "example-md";
   return (
     (user &&
       localStorage.getItem(
@@ -862,9 +908,12 @@ async function showLibrary(mode = "mine") {
   $("#public-library").classList.toggle("active", mode === "public");
   $("#library-info").textContent =
     mode === "mine"
-      ? "仅自己可见 · 文档与笔记绑定保存 · 最多 100 份 / 300 MB"
+      ? "仅自己可见 · 回收站原件仍计入配额 · 最多 100 份 / 300 MB"
       : "所有人可阅读示例；登录后，示例上的笔记也仅自己可见。";
-  if (!$("#library").open) $("#library").showModal();
+  if (!$("#library").open) {
+    safety?.resetView();
+    $("#library").showModal();
+  }
   try {
     libraryDocs =
       mode === "mine"
@@ -913,7 +962,13 @@ function drawLibrary() {
       $("#library").close();
       await loadDocument(d.id);
     };
-    list.append(button);
+    if (safety && libraryMode === "mine" && !d.public) {
+      const card = document.createElement("div");
+      card.className = "managed-document";
+      card.append(button);
+      safety.controls(card, d);
+      list.append(card);
+    } else list.append(button);
   }
   if (!docs.length) {
     const p = document.createElement("p");
@@ -1292,7 +1347,9 @@ async function openVersion(id) {
   }
   signal.throwIfAborted();
   currentDoc = { ...doc, translations };
-  language = "zh-CN";
+  await safety.ready;
+  signal.throwIfAborted();
+  language = safety.target;
   localStorage.setItem("reader:b1:" + user.id, id);
   $("#title").textContent = doc.name;
   $("#meta").textContent = "隔离文档 · 版本 " + doc.revision;
@@ -1322,6 +1379,7 @@ async function openVersion(id) {
         : "已加载保存的解析快照。",
   );
   const reader = await mountReader({
+    initialLanguage: language,
     api: (route, options) => api(route, { ...options, signal }),
     left,
     parse,

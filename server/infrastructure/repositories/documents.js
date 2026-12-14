@@ -1,3 +1,5 @@
+import { lifecycleFor } from "./lifecycle.js";
+import { drainPurge } from "../purge.js";
 import { studyFor } from "./study.js";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -13,7 +15,9 @@ const stale = () => fail(409, "版本已变化，请重新打开");
 const json = JSON.stringify;
 const documentFields =
   "id,name,format AS type,bytes,sha256,active AS activeParseId,revision,status,created,updated";
-export function documentRepository({ db, directory }) {
+export function documentRepository(connection) {
+  const { db, directory } = connection;
+  drainPurge(connection);
   const statements = new Map();
   function sql(query) {
     if (!statements.has(query)) statements.set(query, db.prepare(query));
@@ -43,8 +47,8 @@ export function documentRepository({ db, directory }) {
       if (d.activeParseId !== parseId) stale();
       return d;
     }
-    function file(id) {
-      const d = doc(id);
+    function file(id, allowTrashed = false) {
+      const d = doc(id, allowTrashed);
       const bytes = readFileSync(join(home, d.id + ".bin"));
       if (digest(bytes) !== d.sha256) fail(409, "原件校验失败");
       return bytes;
@@ -339,7 +343,8 @@ export function documentRepository({ db, directory }) {
     }
     return {
       doc,
-      file,
+      file: (id) => file(id),
+      ...lifecycleFor({ connection, owner, operation, get, all, run, file }),
       upload,
       registerExample,
       reparse,
@@ -355,6 +360,8 @@ export function documentRepository({ db, directory }) {
             ",(SELECT count(*) FROM text_segments WHERE owner=documents.owner AND doc=documents.id AND parse=documents.active) AS segmentCount FROM documents WHERE owner=? AND status='active' AND id NOT LIKE 'example-%' ORDER BY updated DESC LIMIT 100",
         ),
       ...studyFor({
+        connection,
+        owner,
         get,
         all,
         run,

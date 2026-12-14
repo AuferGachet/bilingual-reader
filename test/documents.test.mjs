@@ -604,3 +604,55 @@ test("whole translation, range, language switch, export and reopen keep distinct
   check(s, records);
   check(a.version(id).segments[0], a.translations(id));
 });
+
+test("trash and restore fence in-flight refreshes without losing saved translations or recycling generations", async (t) => {
+  const { a, db } = fixture(t),
+    { id } = a.upload(await upload("First. Second."));
+  const p = a.version(id),
+    s = p.segments[0],
+    base = translationRequest(p.id, s, "zh-CN");
+  const saved = await a.translate(id, base, answer);
+  const refresh = () => ({
+    ...base,
+    operationId: crypto.randomUUID(),
+    refresh: true,
+  });
+  const cycle = () => {
+    for (const action of ["trash", "restore"])
+      a.lifecycle({
+        kind: "document",
+        id,
+        action,
+        revision: a.impact("document", id).revision,
+        operationId: crypto.randomUUID(),
+      });
+  };
+  const pending = Promise.withResolvers(),
+    old = a.translate(id, refresh(), () => pending.promise);
+  cycle();
+  pending.resolve(answer(s.text, "obsolete"));
+  await assert.rejects(old, { status: 409 });
+  assert.equal(a.translations(id)[0].translation, saved.translation);
+  const delayed = Promise.withResolvers(),
+    older = a.translate(id, refresh(), () => delayed.promise);
+  cycle();
+  const current = await a.translate(id, refresh(), (text) =>
+    answer(text, "current"),
+  );
+  assert.equal(current.generation, saved.generation + 3);
+  delayed.resolve(answer(s.text, "late"));
+  await assert.rejects(older, { status: 409 });
+  // Even simulated task pruning and generation reuse must not authorize an old writer.
+  const reused = Promise.withResolvers(),
+    request = refresh(),
+    stale = a.translate(id, request, () => reused.promise);
+  db.prepare("DELETE FROM translation_tasks WHERE operation=?").run(
+    request.operationId,
+  );
+  const fresh = await a.translate(id, refresh(), (text) =>
+    answer(text, "fresh"),
+  );
+  reused.resolve(answer(s.text, "wrong"));
+  await assert.rejects(stale, { status: 409 });
+  assert.equal(a.translations(id)[0].translation, fresh.translation);
+});

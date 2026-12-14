@@ -51,6 +51,18 @@ export async function readerRoute({
       fail(400, "请求参数无效");
     return value;
   };
+  if (resource === "export" && method === "GET") return ok(repo.exportData());
+  if (resource === "backup-status" && method === "GET")
+    return ok(repo.backupStatus());
+  if (resource === "trash" && method === "GET") return ok(repo.trash());
+  if (resource === "impact" && method === "GET")
+    return ok(repo.impact(id, action));
+  if (resource === "lifecycle" && method === "POST")
+    return ok(repo.lifecycle(await read()));
+  if (resource === "preferences") {
+    if (method === "GET") return ok(repo.preferences());
+    if (method === "PUT") return ok(repo.savePreferences(await read()));
+  }
   if (resource === "examples" && method === "POST" && parts.length === 2) {
     const { doc, bytes } = example(id);
     const { parseFile } = await import("../../src/versioned-reader.js");
@@ -68,6 +80,7 @@ export async function readerRoute({
       return ok(repo.mutateStudy(await read(2 * 1024 * 1024)));
   }
   if (resource === "reading-positions" && parts.length === 2) {
+    repo.doc(id);
     if (method === "GET") return ok(repo.position(id));
     if (method === "PUT") return ok(repo.savePosition(id, await read()));
   }
@@ -118,6 +131,7 @@ export async function readerRoute({
         return json(201, repo.reparse(id, await read(32 * 1024 * 1024)));
     }
     if (action === "anchors" && parts.length <= 4) {
+      repo.doc(id);
       if (method === "GET") return ok(repo.anchors(id, key));
       if (parts.length === 3 && method === "POST")
         return json(201, repo.saveAnchor(id, await read()));

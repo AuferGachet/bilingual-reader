@@ -339,6 +339,7 @@ export function readingSession({
 }
 
 export async function mountReader({
+  initialLanguage = "zh-CN",
   parse,
   position,
   api,
@@ -386,6 +387,7 @@ export async function mountReader({
   language.add(new Option("简体中文", "zh-CN"));
   language.add(new Option("English", "en"));
   language.setAttribute("aria-label", "翻译目标语言");
+  language.value = initialLanguage;
   language.onchange = () => changeLanguage(language.value);
   bar.append(language);
   const getSelection = () => selectedAnchor(parse, selection(), left);
