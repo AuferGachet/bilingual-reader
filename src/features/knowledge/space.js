@@ -1,4 +1,9 @@
-import { paper, restoreRound, rememberRound } from "../../experience/cards.js";
+import {
+  neighbor,
+  paper,
+  restoreRound,
+  rememberRound,
+} from "../../experience/cards.js";
 import { share } from "../../experience/share.js";
 import { t } from "../../experience/locale.js";
 import "./space.css";
@@ -608,54 +613,111 @@ export function knowledgeSpace({
     review ??= reviewSequence(filtered, random ? Math.random : null);
     if (!rememberRound(owner, review, key))
       notice.textContent = t("本机存储不可用");
-    const { ids, index } = review;
+    const { ids } = review;
     if (!ids.length)
       return el("p", body, "本轮暂无笔记，请清除筛选或开始新一轮。");
-    const n = loadNote(ids[index]);
-    if (!n) {
-      el("p", body, t("正在读取笔记…"));
-      return;
-    }
-    const card = row(body, "k-card");
-    card.tabIndex = 0;
-    card.setAttribute("role", "group");
-    card.setAttribute("aria-label", t("按住纸张拖动或使用左右方向键"));
-    const count = el(
-      "small",
-      card,
+    const round = review;
+    const stack = row(body, "k-stack");
+    const sheets = new Map(),
+      pending = new Set();
+    const at = (step) => neighbor(round.index, step, ids.length);
+    const current = () => sheets.get(round.index);
+    const live = () => stack.isConnected && !signal.aborted && review === round;
+    const status = el("span", top);
+    status.className = "k-announcement";
+    status.setAttribute("role", "status");
+    const count = (i) =>
       "Nº " +
-        String(index + 1).padStart(2, "0") +
-        " / " +
-        ids.length +
-        (index === ids.length - 1 ? " · " + t("本轮末尾") : ""),
+      String(i + 1).padStart(2, "0") +
+      " / " +
+      ids.length +
+      (i === ids.length - 1 && ids.length > 1 ? " · " + t("本轮末尾") : "");
+    function createSheet(i, n) {
+      const card = row(stack, "k-card");
+      card.tabIndex = 0;
+      card.setAttribute("role", "group");
+      card.setAttribute("aria-label", t("按住纸张拖动或使用左右方向键"));
+      el("small", card, count(i));
+      if (n.title) el("h2", card, n.title);
+      const content = el(
+        "p",
+        card,
+        n.body || n.references[0]?.anchor.quoteSnapshot,
+      );
+      content.tabIndex = 0;
+      const actions = row(card);
+      button(actions, "查看详情", () => inspect(n.id));
+      button(actions, "分享", () => share(n, read().tags, signal));
+      sheets.set(i, card);
+      card.inert = i !== round.index;
+      if (!card.inert) {
+        status.textContent = count(i);
+        if (
+          document.activeElement === document.body ||
+          document.activeElement === dialog
+        )
+          card.focus({ preventScroll: true });
+      }
+    }
+    const windowIndices = () => new Set([round.index, at(1), at(-1)]);
+    async function preload(i) {
+      if (sheets.has(i) || pending.has(i)) return;
+      pending.add(i);
+      try {
+        const id = ids[i];
+        const n =
+          full?.id === id && full.revision === notes.get(id)?.revision
+            ? full
+            : (await api("/v2/notes/" + id)).notes[0];
+        if (!live() || !windowIndices().has(i)) return;
+        if (n?.revision !== notes.get(id)?.revision) return refresh();
+        createSheet(i, n);
+      } catch (e) {
+        if (live()) notice.textContent = e.message;
+      } finally {
+        pending.delete(i);
+      }
+    }
+    function sync() {
+      const wanted = windowIndices();
+      for (const [i, card] of sheets) {
+        if (!wanted.has(i)) {
+          card.remove();
+          sheets.delete(i);
+        }
+      }
+      for (const i of wanted) void preload(i);
+    }
+    function adjacent(step) {
+      if (ids.length < 2) return;
+      const i = at(step);
+      if (!sheets.has(i)) void preload(i);
+      return sheets.get(i);
+    }
+    function commit(step, next) {
+      if (!live()) return;
+      const old = current(),
+        focus = old.contains(document.activeElement);
+      old.inert = true;
+      old.querySelector("p").scrollTop = 0;
+      round.index = at(step);
+      next.inert = false;
+      status.textContent = count(round.index);
+      if (focus) next.focus({ preventScroll: true });
+      if (!rememberRound(owner, round, key))
+        notice.textContent = t("本机存储不可用");
+      sync();
+    }
+    sync();
+    const flip = paper(stack, current, adjacent, commit, () =>
+      inspect(ids[round.index]),
     );
-    count.setAttribute("aria-live", "polite");
-    if (n.title) el("h2", card, n.title);
-    const content = el(
-      "p",
-      card,
-      n.body || n.references[0]?.anchor.quoteSnapshot,
-    );
-    content.tabIndex = 0;
-    const actions = row(card);
-    button(actions, "查看详情", () => inspect(n.id));
-    button(actions, "分享", () => share(n, read().tags, signal));
-    const flip = (step) => {
-      const next = index + step;
-      if (next < 0 || next >= ids.length) return;
-      review.index = next;
-      render();
-    };
-    paper(card, flip, () => inspect(n.id));
-    const alt = el("details", top);
-    el("summary", alt, t("辅助翻页"));
-    button(alt, "上一张", () => flip(-1));
-    button(alt, "下一张", () => flip(1));
-    if (
-      document.activeElement === document.body ||
-      document.activeElement === dialog
-    )
-      card.focus({ preventScroll: true });
+    if (ids.length > 1) {
+      const alt = el("details", top);
+      el("summary", alt, t("辅助翻页"));
+      button(alt, "上一张", () => flip(-1));
+      button(alt, "下一张", () => flip(1));
+    }
   }
   const needsGraph = () =>
     visible() && !!(detail || mode === "graph" || mode === "manage");

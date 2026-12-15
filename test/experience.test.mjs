@@ -5,6 +5,7 @@ import { rmSync } from "node:fs";
 import { openIsolatedDatabase } from "../server/infrastructure/db/connection.js";
 import { documentRepository } from "../server/infrastructure/repositories/documents.js";
 import {
+  neighbor,
   stepFor,
   rememberRound,
   restoreRound,
@@ -218,4 +219,31 @@ test("large note window preserves off-page references, full-text matches and cur
   );
   assert.equal(a.graph("", edge.id).relations[0].explanation, "live");
   assert.equal(b.graph("", edge.id).relations.length, 0);
+});
+
+test("review wraps in both directions without changing order or checkpointing a preview", () => {
+  for (const ids of [
+    ["a", "b", "c"],
+    ["c", "b", "a"],
+    ["c", "a", "b"],
+    ["a", "b"],
+  ]) {
+    const round = { ids, index: 0 };
+    assert.equal(neighbor(round.index, -1, ids.length), ids.length - 1);
+    assert.equal(round.index, 0);
+    for (const step of [1, -1]) {
+      const seen = [];
+      for (let i = 0; i < 2 * ids.length; i++) {
+        seen.push(ids[round.index]);
+        round.index = neighbor(round.index, step, ids.length);
+      }
+      assert.deepEqual(seen.slice(0, ids.length), seen.slice(ids.length));
+      assert.equal(new Set(seen).size, ids.length);
+      assert.equal(round.index, 0);
+    }
+  }
+});
+test("empty and single-note rounds cannot advance", () => {
+  for (const length of [0, 1])
+    for (const step of [-1, 1]) assert.equal(neighbor(0, step, length), 0);
 });
