@@ -140,6 +140,11 @@ export function resolveAnchor(anchor, parse, status = "active") {
       ? { resolutionState: "degraded", segmentHint: anchor.segmentHint }
       : { resolutionState: "unresolved" };
   const degraded = { resolutionState: "degraded", pageHint: anchor.pageHint };
+  if (!anchor.ranges.length && anchor.legacyBlockId)
+    return {
+      resolutionState: anchor.resolutionState,
+      pageHint: anchor.pageHint,
+    };
   if (!anchor.ranges.length)
     return anchor.pageHint <= parse.pageCount
       ? degraded

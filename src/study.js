@@ -22,7 +22,7 @@ const title = (n) =>
   n.title?.trim() ||
   n.body?.trim().split("\n")[0].slice(0, 60) ||
   n.references?.[0]?.anchor.quoteSnapshot.slice(0, 60) ||
-  "未命名";
+  t("未命名");
 const types = {
   note: "笔记",
   annotation: "批注",
@@ -84,7 +84,7 @@ export function studyPanel({
   try {
     drafts = localDrafts(owner);
   } catch {
-    notice.textContent = "无法访问本地草稿，请勿离开。";
+    notice.textContent = t("无法访问本地草稿，请勿离开。");
   }
   signal.addEventListener("abort", () => {
     root.remove();
@@ -93,8 +93,8 @@ export function studyPanel({
   });
   function warn(e) {
     if (signal.aborted) return;
-    notice.textContent = e.message;
-    status(e.message);
+    notice.textContent = t(e.message);
+    status(t(e.message));
   }
   function button(parent, label, fn) {
     const b = element("button", parent, label);
@@ -113,7 +113,7 @@ export function studyPanel({
     return b;
   }
   function currentSource() {
-    if (!page) throw Error("请打开文档并选择原文");
+    if (!page) throw Error(t("请打开文档并选择原文"));
     return { documentId: page.id, ...page.selection() };
   }
   const matches = (m) => matchesMark(m, filter, styleFilter, colorFilter);
@@ -155,7 +155,7 @@ export function studyPanel({
     render();
   }
   function canLeave() {
-    return !unsafe || confirm("本地保存失败，离开会丢失未提交内容。继续？");
+    return !unsafe || confirm(t("本地保存失败，离开会丢失未提交内容。继续？"));
   }
   function close() {
     editor.replaceChildren();
@@ -179,7 +179,8 @@ export function studyPanel({
   async function commit(value, editing = false) {
     if (saving || signal.aborted) return;
     saving = true;
-    notice.textContent = pending && editing ? "正在确认上次提交…" : "保存中…";
+    notice.textContent =
+      pending && editing ? t("正在确认上次提交…") : "保存中…";
     try {
       const send = (body) => api("/v2/study", { method: "POST", body });
       if (editing) {
@@ -189,7 +190,7 @@ export function studyPanel({
           checkpoint(payload, snapshot) {
             signal.throwIfAborted();
             protect(payload, snapshot);
-            if (unsafe) throw Error("无法保护提交快照，请复制内容后重试");
+            if (unsafe) throw Error(t("无法保护提交快照，请复制内容后重试"));
             if (snapshot) notice.textContent = "保存中…";
           },
         });
@@ -205,12 +206,12 @@ export function studyPanel({
         close();
       }
       notice.textContent = cleanupFailed
-        ? "服务器已确认，但本机草稿未清理"
+        ? t("服务器已确认，但本机草稿未清理")
         : "服务器已确认";
       try {
         await refresh();
       } catch (e) {
-        warn(Error("已提交，列表刷新失败：" + e.message));
+        warn(Error(t("已提交，列表刷新失败：") + t(e.message)));
       }
     } catch (e) {
       if (signal.aborted) return;
@@ -219,7 +220,9 @@ export function studyPanel({
           await refresh();
         } catch {
           if (!signal.aborted)
-            notice.textContent = "记录已变化，未能读取最新版本。请联网刷新。";
+            notice.textContent = t(
+              "记录已变化，未能读取最新版本。请联网刷新。",
+            );
           return;
         }
         if (signal.aborted) return;
@@ -241,12 +244,12 @@ export function studyPanel({
           }
         }
         if (signal.aborted) return;
-        notice.textContent = e.message + " · 未覆盖，请核对后重试。";
+        notice.textContent = t(e.message) + t(" · 未覆盖，请核对后重试。");
         if (editing && latest)
           element(
             "blockquote",
             editor,
-            "服务器版本 · " +
+            t("服务器版本 · ") +
               (value.kind === "relation"
                 ? relationSummary(latest)
                 : latest.body || latest.name || latest.style || title(latest)),
@@ -254,9 +257,9 @@ export function studyPanel({
       } else
         warn(
           Error(
-            "未确认保存：" +
-              e.message +
-              (editing && !unsafe ? " · 草稿已保留" : ""),
+            t("未确认保存：") +
+              t(e.message) +
+              (editing && !unsafe ? t(" · 草稿已保留") : ""),
           ),
         );
     } finally {
@@ -291,7 +294,7 @@ export function studyPanel({
       operationId: payload.operationId ?? crypto.randomUUID(),
     };
     const { kind, action, source } = value;
-    element("strong", editor, (stored ? "恢复草稿 · " : "") + types[kind]);
+    element("strong", editor, (stored ? t("恢复草稿 · ") : "") + types[kind]);
     if (source) element("blockquote", editor, source.quoteSnapshot);
     const form = element("fieldset", editor);
     function changed() {
@@ -328,7 +331,7 @@ export function studyPanel({
         const label = element(
           "label",
           form,
-          item.name + (item.archived ? " · 已归档" : ""),
+          item.name + (item.archived ? t(" · 已归档") : ""),
         );
         const box = element("input", label);
         box.type = "checkbox";
@@ -419,7 +422,7 @@ export function studyPanel({
           links("categories", data.categories);
           button(form, "设为新批注默认样式", async () => {
             await safety.save({ style: value.style, color: value.color });
-            notice.textContent = "账号默认样式已同步，历史批注保持不变";
+            notice.textContent = t("账号默认样式已同步，历史批注保持不变");
           });
         }
         input("color", "自定义颜色", "color");
@@ -437,7 +440,7 @@ export function studyPanel({
     });
     if (value.id && kind === "note" && action === "save")
       button(form, "另存为新笔记", () => {
-        if (confirm("仅另存正文、标题和标签，原笔记与引用保持不变？"))
+        if (confirm(t("仅另存正文、标题和标签，原笔记与引用保持不变？")))
           open(
             change("note", null, "save", {
               body: value.body,
@@ -458,7 +461,7 @@ export function studyPanel({
       notice.textContent = pending
         ? "上次提交待确认，保存时先核对结果"
         : payload.id && row?.revision !== stored.baseRevision
-          ? "原记录已变化或删除，请对照当前记录，保存不会覆盖新版本。"
+          ? t("原记录已变化或删除，请对照当前记录，保存不会覆盖新版本。")
           : "本地草稿，尚未正式保存";
     } else if (source || (!value.id && value.body)) protect(value);
     else notice.textContent = "输入后自动保护本地草稿";
@@ -470,8 +473,8 @@ export function studyPanel({
       row.documentId !== source.documentId ||
       source.quoteSnapshot !== row.anchor.quoteSnapshot
     )
-      throw Error("请选择原文档内相同摘录");
-    if (!confirm("只修复这条记录的位置，保留原摘录？")) return;
+      throw Error(t("请选择原文档内相同摘录"));
+    if (!confirm(t("只修复这条记录的位置，保留原摘录？"))) return;
     source.confirm = true;
     return commit(
       parent
@@ -513,7 +516,7 @@ export function studyPanel({
             " 个标签关联，知识关系暂时隐藏，独立批注保留。"
           : kind === "category"
             ? "删除分类将解除 " + row.impact + " 条关联，批注及其余分类保留。"
-            : "确认删除？其他独立记录会保留。";
+            : t("确认删除？其他独立记录会保留。");
       if (confirm(t(message)))
         return commit(
           change(
@@ -543,7 +546,7 @@ export function studyPanel({
           },
         );
         button(row, "丢弃", () => {
-          if (confirm("丢弃这份本地草稿？")) {
+          if (confirm(t("丢弃这份本地草稿？"))) {
             drafts.clear(d);
             if (draft?.id === d.id) close();
             render();
@@ -551,7 +554,7 @@ export function studyPanel({
         });
       }
     } catch {
-      notice.textContent = "本地草稿不可用，请注意保护输入内容。";
+      notice.textContent = t("本地草稿不可用，请注意保护输入内容。");
     }
     for (const kind of ["category", "tag"]) {
       const group = element("details", list);
@@ -575,7 +578,7 @@ export function studyPanel({
         const item = element(
           "div",
           group,
-          row.name + (row.archived ? " · 已归档" : ""),
+          row.name + (row.archived ? t(" · 已归档") : ""),
         );
         button(item, "编辑", () => edit(row));
         remove(item, kind, row);
@@ -648,12 +651,12 @@ export function studyPanel({
       button(card, "调整范围", () => {
         const source = currentSource();
         if (source.documentId !== a.documentId)
-          throw Error("请在原文档内重新选择文字");
+          throw Error(t("请在原文档内重新选择文字"));
         if (
           !confirm(
-            "只调整这条批注的范围？\n原摘录：" +
+            t("只调整这条批注的范围？\n原摘录：") +
               a.anchor.quoteSnapshot +
-              "\n新摘录：" +
+              t("\n新摘录：") +
               source.quoteSnapshot,
           )
         )
@@ -706,14 +709,14 @@ export function studyPanel({
             r.anchor.parseId === source.parseId &&
             JSON.stringify(r.anchor.ranges) === JSON.stringify(source.ranges),
         );
-        if (duplicate && !confirm("该位置已引用，仍要追加？")) return;
+        if (duplicate && !confirm(t("该位置已引用，仍要追加？"))) return;
         open(
           change("note", n, "append", { source, confirmDuplicate: duplicate }),
         );
       });
     button(card, "分享", () => share(n, data.tags, signal));
-    button(card, "AI 解读", () => analyze({ note: n }));
-    button(card, "查看 AI 来源", () =>
+    button(card, t("AI 解读"), () => analyze({ note: n }));
+    button(card, t("查看 AI 来源"), () =>
       analyze({ page: "provenance", asset: { kind: "note", id: n.id } }),
     );
     remove(card, "note", n);
@@ -726,8 +729,8 @@ export function studyPanel({
           quote,
           r.source +
             (r.target.resolutionState === "deleted"
-              ? " · 来源已永久删除"
-              : " · 来源在回收站"),
+              ? t(" · 来源已永久删除")
+              : t(" · 来源在回收站")),
         );
       else
         button(
@@ -754,18 +757,20 @@ export function studyPanel({
           [order[i - 1], order[i]] = [order[i], order[i - 1]];
           return commit(change("note", n, "order", { order }));
         });
-      button(card, "修复引用", () => repair(r, "note", n));
+      button(card, t("修复引用"), () => repair(r, "note", n));
       button(card, "移除引用", () => {
         const thought =
           r.reflection.trim() &&
-          confirm("将引用思考保留到正文？取消后可选择放弃思考。")
+          confirm(t("将引用思考保留到正文？取消后可选择放弃思考。"))
             ? "keep"
             : "discard";
         if (
           confirm(
-            "移除这条引用" +
-              (thought === "discard" && r.reflection ? "及思考" : "") +
-              "？",
+            t(
+              thought === "discard" && r.reflection
+                ? "移除这条引用及思考？"
+                : "移除这条引用？",
+            ),
           )
         )
           return commit(change("note", n, "remove", { ...key, thought }));

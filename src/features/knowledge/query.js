@@ -104,3 +104,9 @@ export function prune(sequence, live) {
     index: Math.max(0, Math.min(before, remaining.length - 1)),
   };
 }
+
+// Refresh an existing round only against a completed, matching search.
+export function reconcileRound(round, filtered, random) {
+  if (!round) return reviewSequence(filtered, random);
+  return prune(round, new Set(filtered.map((n) => n.id)));
+}

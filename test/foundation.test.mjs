@@ -67,7 +67,7 @@ test("DB smoke: installed native driver, WAL settings and integrity", (t) => {
     busy_timeout: 5000,
     wal_autocheckpoint: 1000,
     integrity_check: "ok",
-    user_version: 7,
+    user_version: 8,
   }))
     assert.equal(db.pragma(name, { simple: true }), value);
   assert.deepEqual(db.pragma("foreign_key_check"), []);
@@ -78,7 +78,7 @@ test("DB smoke: installed native driver, WAL settings and integrity", (t) => {
 
 // Simulate the preceding B0 schema without changing the archived migrations.
 function previousSchema(db) {
-  db.exec(`DROP TABLE ai_provenance; DROP TABLE analyses; DROP TABLE reflection_frameworks; DROP TABLE task_executions; DELETE FROM schema_migrations WHERE version=7;
+  db.exec(`DROP TABLE migration_map; DROP TABLE migration_run; DELETE FROM schema_migrations WHERE version=8; DROP TABLE ai_provenance; DROP TABLE analyses; DROP TABLE reflection_frameworks; DROP TABLE task_executions; DELETE FROM schema_migrations WHERE version=7;
  DROP TABLE note_relations; DROP TABLE relation_types; DELETE FROM schema_migrations WHERE version=6;
  DROP TABLE preferences; DROP TABLE purge_origin; DROP TABLE purge_ledger; DROP TABLE backup_status;
  DELETE FROM schema_migrations WHERE version=5;
@@ -99,7 +99,7 @@ test("migrations are repeatable and resume from the preceding schema", (t) => {
   const original = history();
   assert.deepEqual(
     original.map((r) => r.version),
-    [1, 2, 3, 4, 5, 6, 7],
+    [1, 2, 3, 4, 5, 6, 7, 8],
   );
   migrate(db);
   assert.deepEqual(history(), original);
@@ -119,10 +119,10 @@ test("startup rejects checksum drift, unknown versions and missing history", (t)
   const { db, directory } = fixture(t);
   db.exec("UPDATE schema_migrations SET checksum='changed' WHERE version=1");
   assert.throws(() => openIsolatedDatabase(directory), /checksum/);
-  db.pragma("user_version=8");
+  db.pragma("user_version=9");
   assert.throws(() => openIsolatedDatabase(directory), /Incompatible/);
   db.exec(
-    "PRAGMA user_version=7; DELETE FROM schema_migrations WHERE version=1",
+    "PRAGMA user_version=8; DELETE FROM schema_migrations WHERE version=1",
   );
   assert.throws(() => openIsolatedDatabase(directory), /incomplete/);
 });
@@ -312,7 +312,7 @@ test("failed migration rolls back DDL and leaves the previous version usable", (
   );
   db.exec("DROP TRIGGER reject_step");
   migrate(db);
-  assert.equal(db.pragma("user_version", { simple: true }), 7);
+  assert.equal(db.pragma("user_version", { simple: true }), 8);
 });
 
 test("startup fails closed on lost receipts or an orphaned foreign key", (t) => {

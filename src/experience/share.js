@@ -1,6 +1,6 @@
 import { noteMarkdown } from "./note-markdown.js";
 import { t } from "./locale.js";
-// Explicit allow-list. Neither reference reflections nor internal identifiers leave the app.
+// Explicit allow-list. Opt in per reflection. Identifiers stay local.
 function sectionsFor(note, tags, flags) {
   const sections = [];
   const add = (type, text) => {
@@ -12,6 +12,7 @@ function sectionsFor(note, tags, flags) {
   for (const r of note.references) {
     const source = flags.source ? " · " + r.source.split(/[\\/]/).at(-1) : "";
     add("quote", t("摘录") + source + "\n" + r.anchor.quoteSnapshot);
+    if (r.id && flags.reflections?.has(r.id)) add("plain", r.reflection);
   }
   if (flags.tags)
     add(
@@ -151,7 +152,7 @@ export function share(note, tags, signal) {
   const d = document.createElement("dialog");
   d.className = "share";
   document.body.append(d);
-  const flags = {};
+  const flags = { reflections: new Set() };
   let index = 0,
     pages,
     text;
@@ -179,6 +180,20 @@ export function share(note, tags, signal) {
       update();
     };
   }
+  note.references.forEach((r, i) => {
+    if (!r.id || !r.reflection?.trim()) return;
+    const box = el(
+      "input",
+      "",
+      el("label", t("引用思考") + " " + (i + 1), options),
+    );
+    box.type = "checkbox";
+    box.onchange = () => {
+      if (box.checked) flags.reflections.add(r.id);
+      else flags.reflections.delete(r.id);
+      update();
+    };
+  });
   const canvas = el("canvas");
   canvas.width = 1080;
   canvas.height = 1440;
@@ -193,7 +208,7 @@ export function share(note, tags, signal) {
       try {
         await action();
       } catch (e) {
-        if (!signal.aborted) msg.textContent = e.message;
+        if (!signal.aborted) msg.textContent = t(e.message);
       }
     };
     return b;
