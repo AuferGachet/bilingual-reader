@@ -224,6 +224,9 @@ export function safetyPanel({
   async function settings(token) {
     await sync();
     if (token !== sequence) return;
+    button(view, "个人反思框架", () =>
+      document.dispatchEvent(new Event("rrc-frameworks")),
+    );
     const { values: v, revision } = account;
     const lang = { "zh-CN": "中文", en: "English" },
       themes = { light: "浅色", dark: "深色" };

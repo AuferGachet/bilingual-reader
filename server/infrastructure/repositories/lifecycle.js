@@ -254,6 +254,15 @@ export function lifecycleFor({
         }));
       }
       const data = {
+        analyses: all(
+          "SELECT id,revision,body,created,updated FROM analyses WHERE owner=?",
+        ),
+        frameworks: all(
+          "SELECT id,revision,body,created,updated FROM reflection_frameworks WHERE owner=?",
+        ),
+        provenance: all(
+          "SELECT id,note,relation,body,created FROM ai_provenance WHERE owner=? AND (note IS NULL OR EXISTS(SELECT 1 FROM notes WHERE notes.owner=ai_provenance.owner AND notes.id=note AND deleted IS NULL))",
+        ),
         ...knowledge.graph(),
         documents,
         notes,

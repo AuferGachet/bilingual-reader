@@ -1,3 +1,4 @@
+import { assistantService } from "./server/assistant.js";
 import { readerRoute, readerError } from "./server/routes/reader.js";
 import http from "node:http";
 import { readFile, stat } from "node:fs/promises";
@@ -17,6 +18,9 @@ export function createServer(options = {}) {
     hub = env.HUB_ORIGIN || "http://127.0.0.1:3021";
   const rates = new Map();
   let inflight = 0;
+  const assistant = options.reader
+    ? assistantService(options.analysis, Number(env.AI_TTL_MS) || 1800000)
+    : null;
   function rate(key, max = 100) {
     const now = Date.now();
     for (const [k, v] of rates) if (v.until < now) rates.delete(k);
@@ -195,6 +199,36 @@ export function createServer(options = {}) {
         if (!user) fail(401, "请先使用现有大厅账号登录");
         rate(user.id, 180);
         if (options.reader && route.startsWith("/reader/api/v2/")) {
+          if (route.startsWith("/reader/api/v2/ai/")) {
+            if (req.method !== "POST" || expected !== user.id)
+              fail(403, "请重新登录");
+            const action = route.split("/").at(-1);
+            const payload = await body(req, 1024 * 1024);
+            if (
+              !payload ||
+              typeof payload !== "object" ||
+              "owner" in payload ||
+              "ownerId" in payload
+            )
+              fail(400, "参数无效");
+            const running = action === "run";
+            if (running && inflight >= 3) fail(429, "模型请求较多");
+            if (running) inflight++;
+            try {
+              return json(
+                200,
+                await assistant(
+                  user.id,
+                  options.reader(user.id),
+                  () => store.settings(user),
+                  action,
+                  payload,
+                ),
+              );
+            } finally {
+              if (running) inflight--;
+            }
+          }
           return await readerRoute({
             repo: options.reader(user.id),
             example(id) {

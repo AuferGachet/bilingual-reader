@@ -1,0 +1,151 @@
+.rrc dialog.ai-sheet {
+  width: min(660px, 94vw);
+  max-height: 88dvh;
+  overflow: auto;
+  border: 1px solid var(--edge);
+  border-radius: 16px;
+  background: var(--bg);
+  color: var(--ink);
+  padding: 0 24px 24px;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+}
+.rrc .ai-sheet::backdrop {
+  background: #130d16a8;
+}
+.rrc .ai-sheet header {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  background: var(--bg);
+  padding: 16px 0;
+  border-bottom: 1px solid var(--rule);
+  height: auto;
+  z-index: 1;
+}
+.rrc .ai-sheet header strong {
+  margin-right: auto;
+  color: var(--accent);
+}
+.rrc .ai-sheet h2 {
+  font: 30px var(--serif);
+  color: var(--ink);
+}
+.rrc .ai-sheet :is(label, small, summary) {
+  display: block;
+  color: var(--muted);
+  margin: 12px 0 5px;
+  font-size: 14px;
+}
+.rrc .ai-sheet :is(button, input, textarea, select) {
+  font: inherit;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  padding: 9px 12px;
+  max-width: 100%;
+}
+.rrc .ai-sheet :is(input, textarea, select) {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  font-size: 16px;
+}
+.rrc .ai-sheet textarea {
+  min-height: 90px;
+  resize: vertical;
+}
+.rrc .ai-sheet button {
+  margin: 4px;
+  cursor: pointer;
+  white-space: normal;
+}
+.rrc .ai-sheet button.primary {
+  background: var(--accent);
+  color: var(--on);
+}
+.rrc .ai-sheet summary {
+  cursor: pointer;
+  color: var(--accent);
+}
+.rrc .ai-sheet details {
+  border-left: 2px solid var(--edge);
+  padding-left: 12px;
+  margin: 14px 0;
+}
+.rrc .ai-sheet :is(article, pre, blockquote) {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--surface);
+  padding: 15px;
+  line-height: 1.7;
+  color: var(--ink);
+  margin: 12px 0;
+}
+.rrc .ai-sheet [role="status"] {
+  color: var(--accent);
+  position: sticky;
+  top: 70px;
+  background: var(--bg);
+}
+@media (max-width: 760px) {
+  .rrc dialog.ai-sheet {
+    padding: 0 14px 24px;
+  }
+  .rrc .ai-sheet header {
+    display: flex;
+    position: static;
+  }
+  .rrc .ai-sheet [role="status"] {
+    top: 0;
+  }
+  .rrc .ai-sheet button {
+    min-height: 42px;
+  }
+}
+
+.rrc .knowledge button.ai-phone-entry {
+  display: none;
+}
+@media (max-width: 760px) {
+  .rrc .knowledge button.ai-phone-entry {
+    display: inline-flex;
+    float: right;
+    align-items: center;
+    font: 14px system-ui;
+    color: var(--accent);
+    min-height: 38px;
+  }
+  .rrc dialog.ai-sheet header {
+    display: flex;
+    position: static;
+    flex-wrap: wrap;
+    overflow: visible;
+  }
+  .rrc dialog.ai-sheet header strong {
+    width: 100%;
+  }
+}
+.rrc dialog.ai-sheet {
+  max-width: 660px;
+}
+.rrc dialog.ai-sheet > header {
+  display: flex;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  min-height: 0;
+}
+.rrc dialog.ai-sheet > header button {
+  font-size: 14px;
+  padding: 7px;
+  margin: 0;
+}
+.rrc dialog.ai-sheet input[type="checkbox"] {
+  width: auto;
+  display: inline;
+  margin-inline: 10px;
+}

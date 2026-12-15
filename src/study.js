@@ -1,3 +1,4 @@
+import { assistant } from "./experience/assistant.js";
 import {
   matchesMark,
   languageLayer,
@@ -711,6 +712,28 @@ export function studyPanel({
         );
       });
     button(card, "分享", () => share(n, data.tags, signal));
+    button(card, "AI 解读", () => analyze({ note: n }));
+    if (parent !== list)
+      button(card, "查看 AI 来源", async () => {
+        const records = await api("/v2/ai/provenance", {
+          method: "POST",
+          body: { id: n.id },
+        });
+        element(
+          "small",
+          card,
+          records
+            .map(
+              (r) =>
+                r.model.model +
+                " · " +
+                r.time +
+                " · " +
+                r.sources.map((s) => s.label).join("、"),
+            )
+            .join("\n") || "暂无采纳来源",
+        );
+      });
     remove(card, "note", n);
     n.references.forEach((r, i) => {
       const key = { referenceId: r.id, referenceRevision: r.revision };
@@ -767,7 +790,33 @@ export function studyPanel({
       });
     });
   }
+  const launch = assistant({
+    api,
+    signal,
+    refresh,
+    async go(source) {
+      if (source.kind === "note") return space.enter("library", source.id);
+      space.hide();
+      document.dispatchEvent(new Event("rrc-read"));
+      if (page?.id !== source.documentId) await navigate(source.documentId);
+      if (
+        page?.id === source.documentId &&
+        source.ranges &&
+        page.parse.id === source.parseId
+      )
+        page.reader.preview({ ...source, resolutionState: "exact" });
+    },
+  });
+  function analyze(options = {}) {
+    let selection;
+    if (!options.note && !options.page)
+      try {
+        selection = currentSource();
+      } catch {}
+    return launch({ documentId: page?.id, selection, ...options });
+  }
   const space = knowledgeSpace({
+    analyze,
     owner,
     api,
     signal,
@@ -792,8 +841,14 @@ export function studyPanel({
     toggle.textContent = showRefs ? "隐藏引用提示" : "显示引用提示";
     draw();
   });
+  document.addEventListener(
+    "rrc-frameworks",
+    () => analyze({ page: "frames" }),
+    { signal },
+  );
   refresh().catch(warn);
   return {
+    analyze,
     recent: () => data.notes.slice(0, 3),
     enter: space.enter,
     hide: space.hide,

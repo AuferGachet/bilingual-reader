@@ -12,6 +12,7 @@ import { searchNotes, project, reviewSequence, prune } from "./query.js";
 import { drawMap } from "./map.js";
 
 export function knowledgeSpace({
+  analyze,
   owner,
   api,
   resume,
@@ -162,6 +163,8 @@ export function knowledgeSpace({
   for (const [key, label] of Object.entries(tabs))
     button(nav, label, () => go(key)).dataset.mode = key;
   button(nav, "＋ 新建笔记", () => open(change("note")));
+  button(nav, "AI 解读", () => analyze({ page: "library" }));
+  button(nav, "分析历史", () => analyze({ page: "history" }));
   button(nav, "刷新", refresh);
   button(nav, "返回阅读", hide);
   const mobile = el("div", dialog);
@@ -870,6 +873,12 @@ export function knowledgeSpace({
         manage: "组织与管理",
       }[mode],
     );
+    if (!pickNote && mode !== "manage") {
+      const entry = button(body.querySelector("h2"), "AI 解读", () =>
+        analyze({ page: "library" }),
+      );
+      entry.className = "ai-phone-entry";
+    }
     if (mode === "manage") return manage(data);
     filterBar(data);
     if (mode === "review" && matchMedia("(max-width:760px)").matches) {

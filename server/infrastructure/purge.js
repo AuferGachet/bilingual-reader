@@ -122,6 +122,12 @@ function replayDeletion(db, row, unsafe) {
     case "note":
       erase(db, row);
       break;
+    case "analysis":
+      run("DELETE FROM analyses WHERE owner=? AND id=?", id);
+      break;
+    case "framework":
+      run("DELETE FROM reflection_frameworks WHERE owner=? AND id=?", id);
+      break;
     case "relation":
       run("DELETE FROM note_relations WHERE owner=? AND id=?", id);
       break;
