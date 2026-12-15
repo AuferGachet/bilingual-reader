@@ -1,3 +1,4 @@
+import { appearance, themeEditor } from "./experience/themes.js";
 import { accountDefaults, deviceLayout } from "./preferences.js";
 import { styles } from "./mark-styles.js";
 import { hash } from "./snapshot.js";
@@ -106,11 +107,19 @@ export function safetyPanel({
       line: layout.line,
       gap: layout.gap + "px",
       width: layout.width + "%",
+      family: layout.family === "sans" ? "system-ui" : "Georgia, serif",
+      "target-family":
+        layout.targetFamily === "sans" ? "system-ui" : "Georgia, serif",
+      "target-font": layout.targetFont + "px",
+      "target-line": layout.targetLine,
+      "target-gap": layout.targetGap + "px",
+      "target-width": layout.targetWidth + "%",
       "left-share": layout.columns + "fr",
       "right-share": 100 - layout.columns + "fr",
     }))
       container.style.setProperty("--reader-" + k, v);
     updateColumns();
+    document.dispatchEvent(new Event("rrc-device"));
   }
   function panels() {
     if (!device) return;
@@ -137,17 +146,7 @@ export function safetyPanel({
   function applyAccount() {
     const v = account.values;
     Object.assign(defaults, { style: v.style, color: v.color });
-    const theme = v.readingTheme === "global" ? v.theme : v.readingTheme;
-    const custom = v.themes.find((t) => t.name === theme);
-    const dark =
-      theme === "dark" ||
-      (theme === "system" &&
-        matchMedia("(prefers-color-scheme: dark)").matches);
-    for (const pane of [$("#original"), $("#translated")]) {
-      pane.style.backgroundColor =
-        custom?.background ?? (dark ? "#231f29" : "");
-      pane.style.color = custom?.text ?? (dark ? "#f7edf3" : "");
-    }
+    appearance(v);
   }
   signal.addEventListener("abort", () => {
     root.remove();
@@ -231,6 +230,8 @@ export function safetyPanel({
     const a = add(view, "fieldset");
     add(a, "legend", "账号偏好 · 跨设备");
     const fields = [
+      setting(a, "noun", "名词", v.noun ?? "#82cddd"),
+      setting(a, "verb", "动词", v.verb ?? "#f2b594"),
       setting(a, "target", "默认译文", v.target, lang),
       setting(a, "language", "界面语言偏好", v.language, lang),
       setting(a, "theme", "主题偏好", v.theme, {
@@ -239,6 +240,7 @@ export function safetyPanel({
       }),
       setting(a, "readingTheme", "阅读配色", v.readingTheme, {
         global: "跟随全局",
+        warm: "暖纸",
         ...themes,
         ...Object.fromEntries(v.themes.map((t) => [t.name, t.name])),
       }),
@@ -256,16 +258,45 @@ export function safetyPanel({
       await save({ ...accountDefaults, themes: v.themes }, revision);
       await show("settings");
     });
+    themeEditor(view, v, add, button, async (patch) => {
+      await save(patch, revision);
+      await show("settings");
+    });
     if (!layout) return;
     const d = add(view, "fieldset");
     add(d, "legend", "本机布局 · 不同步");
     const deviceFields = [
+      setting(d, "family", "原文字体", layout.family, {
+        serif: "衬线",
+        sans: "无衬线",
+      }),
+      setting(d, "targetFamily", "译文字体", layout.targetFamily, {
+        serif: "衬线",
+        sans: "无衬线",
+      }),
+      setting(d, "targetFont", "译文字号", layout.targetFont, null, 12, 36),
+      setting(d, "targetLine", "译文行距", layout.targetLine, null, 1, 3),
+      setting(d, "targetGap", "译文段距", layout.targetGap, null, 0.1, 80),
+      setting(
+        d,
+        "targetWidth",
+        "译文宽度 %",
+        layout.targetWidth,
+        null,
+        50,
+        100,
+      ),
       setting(d, "font", "字号", layout.font, null, 12, 36),
       setting(d, "line", "行距", layout.line, null, 1, 3),
       setting(d, "gap", "段距", layout.gap, null, 0.1, 80),
       setting(d, "width", "阅读宽度 %", layout.width, null, 50, 100),
       setting(d, "columns", "原文占比 %", layout.columns, null, 25, 75),
       setting(d, "home", "启动时", layout.home, {
+        auto: "设备默认",
+        desk: "私人书桌",
+        review: "便签盒",
+        library: "笔记库",
+        graph: "知识图谱",
         last: "继续上次阅读",
         example: "公开示例",
       }),
@@ -472,6 +503,22 @@ export function safetyPanel({
     defaults,
     ready,
     save,
+    showSettings: () => show("settings"),
+    get values() {
+      return account?.values ?? accountDefaults;
+    },
+    get layout() {
+      return layout ?? {};
+    },
+    resize(patch) {
+      layout = { ...layout, ...patch };
+      applyDevice();
+      try {
+        device.save(layout);
+      } catch {
+        feedback("本机布局未保存");
+      }
+    },
     get target() {
       return account?.values.target ?? "zh-CN";
     },

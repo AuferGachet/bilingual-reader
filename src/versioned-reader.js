@@ -203,10 +203,16 @@ export function readingSession({
     return save({ parseId: parse.id, segmentHint: id });
   }
   function follow() {
-    if (!scrollIntent || preview !== null || signal.aborted) return;
+    if (
+      !scrollIntent ||
+      preview !== null ||
+      signal.aborted ||
+      !getSelection()?.isCollapsed
+    )
+      return;
     scrollIntent = false;
     const box = left.getBoundingClientRect(),
-      top = box.top + 20;
+      top = box.top + box.height * 0.35;
     const visible = (el) => {
       const r = el.getBoundingClientRect();
       return r.bottom > top && r.top < box.bottom;
@@ -222,6 +228,10 @@ export function readingSession({
         clientX: r.left + 4,
         clientY: Math.max(top, r.top + 5),
       });
+      if (line?.id === seg.id && line.end > line.start) {
+        save(selectedAnchor(parse, [line], left));
+        return;
+      }
       const start = line?.id === seg.id ? line.start : 0;
       const part = new Intl.Segmenter("und", {
         granularity: "grapheme",
@@ -241,6 +251,28 @@ export function readingSession({
     if (page) save({ parseId: parse.id, pageHint: Number(page.dataset.page) });
     else paragraph(seg?.id);
   }
+  left.addEventListener(
+    "rrc-layout",
+    () => {
+      clearTimeout(timer);
+      scrollIntent = false;
+      if (preview !== null || !highlighted.length) return;
+      const r = highlighted[0];
+      requestAnimationFrame(() => {
+        if (
+          !signal.aborted &&
+          left.clientWidth &&
+          preview === null &&
+          !scrollIntent
+        )
+          revealRange(
+            left,
+            textRange(flatText(left, r.segmentKey), r.start, r.end),
+          );
+      });
+    },
+    { signal },
+  );
   for (const type of ["wheel", "touchmove", "keydown"])
     left.addEventListener(
       type,
@@ -364,6 +396,7 @@ export async function mountReader({
     select,
   });
   const bar = document.createElement("span");
+  bar.className = "reader-tools";
   controls.prepend(bar);
   signal.addEventListener("abort", () => bar.remove());
   function button(label, action, container = bar) {

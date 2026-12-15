@@ -1,3 +1,10 @@
+import {
+  matchesMark,
+  languageLayer,
+  markdownTools,
+} from "./experience/reading.js";
+import { share } from "./experience/share.js";
+import { t } from "./experience/locale.js";
 import { knowledgeSpace } from "./features/knowledge/space.js";
 import { submitEdit } from "./study-submit.js";
 import { localDrafts } from "./local-drafts.js";
@@ -63,6 +70,8 @@ export function studyPanel({
     data = { notes: [], annotations: [], categories: [], tags: [] },
     sequence = 0,
     filter = "",
+    styleFilter = "",
+    colorFilter = "",
     showRefs = true,
     focused;
   let drafts,
@@ -106,34 +115,40 @@ export function studyPanel({
     if (!page) throw Error("请打开文档并选择原文");
     return { documentId: page.id, ...page.selection() };
   }
+  const matches = (m) => matchesMark(m, filter, styleFilter, colorFilter);
   function draw() {
     layer?.(
-      visible.checked
-        ? data.annotations.filter(
-            (a) => !filter || a.categories.includes(filter),
-          )
+      visible.checked ? data.annotations.filter(matches) : [],
+      showRefs
+        ? [...data.notes.flatMap((n) => n.references), ...(data.hints ?? [])]
         : [],
-      showRefs ? data.notes.flatMap((n) => n.references) : [],
       focused,
     );
   }
   visible.addEventListener("change", draw, { signal });
   async function refresh() {
     const token = ++sequence;
-    const result = await api("/v2/study" + (page ? "/" + page.id : ""));
+    const result = await api(
+      "/v2/study" + (page ? "/" + page.id : "") + "?sidebar=1",
+    );
     if (token !== sequence || signal.aborted) return;
-    if (space.needsGraph()) {
-      const graph = await api("/v2/relations");
-      while (graph.next) {
-        if (token !== sequence || signal.aborted) return;
-        const more = await api(
-          "/v2/relations?after=" + encodeURIComponent(graph.next),
+    if (space.visible()) {
+      result.index = [];
+      let cursor = "";
+      do {
+        const batch = await api(
+          "/v2/notes?after=" + encodeURIComponent(cursor),
         );
-        graph.relations.push(...more.relations);
-        graph.next = more.next;
+        if (token !== sequence || signal.aborted) return;
+        result.index.push(...batch.notes);
+        cursor = batch.next;
+        if (!space.visible()) break;
+      } while (cursor && space.requiresIndex(result.index.length));
+      result.moreNotes = cursor;
+      if (space.needsGraph()) {
+        Object.assign(result, await api("/v2/relations"));
+        if (token !== sequence || signal.aborted) return;
       }
-      if (token !== sequence || signal.aborted) return;
-      Object.assign(result, graph);
     }
     data = result;
     render();
@@ -169,8 +184,7 @@ export function studyPanel({
       if (editing) {
         await submitEdit(value, pending, {
           send,
-          readNote: async (id) =>
-            (await api("/v2/study")).notes.find((n) => n.id === id),
+          readNote: async (id) => (await api("/v2/notes/" + id)).notes[0],
           checkpoint(payload, snapshot) {
             signal.throwIfAborted();
             protect(payload, snapshot);
@@ -208,16 +222,33 @@ export function studyPanel({
           return;
         }
         if (signal.aborted) return;
-        const latest = data[kinds[value.kind]]?.find(
+        let latest = data[kinds[value.kind]]?.find(
           (row) => row.id === value.id,
         );
+        if (value.kind === "note" && value.id && !latest) {
+          try {
+            latest = (await api("/v2/notes/" + value.id)).notes[0];
+          } catch {
+            latest = null;
+          }
+        }
+        if (value.kind === "relation" && value.id) {
+          try {
+            latest = await api("/v2/relations/" + value.id);
+          } catch {
+            latest = null;
+          }
+        }
+        if (signal.aborted) return;
         notice.textContent = e.message + " · 未覆盖，请核对后重试。";
         if (editing && latest)
           element(
             "blockquote",
             editor,
             "服务器版本 · " +
-              (latest.body || latest.name || latest.style || title(latest)),
+              (value.kind === "relation"
+                ? relationSummary(latest)
+                : latest.body || latest.name || latest.style || title(latest)),
           );
       } else
         warn(
@@ -231,10 +262,27 @@ export function studyPanel({
       saving = false;
     }
   }
+  function relationSummary(edge) {
+    const name = (id) =>
+      title((data.index ?? data.notes).find((n) => n.id === id) ?? {});
+    return (
+      "v" +
+      edge.revision +
+      " · " +
+      name(edge.fromNoteId) +
+      (edge.direction === "both" ? " ↔ " : " → ") +
+      name(edge.toNoteId) +
+      " · " +
+      (data.relationTypes?.find((t) => t.id === edge.typeId)?.name ??
+        edge.typeId) +
+      " · " +
+      edge.explanation
+    );
+  }
   function open(payload, stored) {
     if (saving || signal.aborted || !canLeave()) return;
     close();
-    reveal();
+    if (!space.visible()) reveal();
     draft = stored;
     pending = stored?.pending ?? null;
     const value = {
@@ -256,8 +304,12 @@ export function studyPanel({
         wrap,
       );
       if (options)
-        for (const [id, name] of Object.entries(options))
-          el.add(new Option(name, id));
+        for (const [id, name] of Object.entries(options)) {
+          const option = new Option(name, id);
+          if (["fromNoteId", "toNoteId", "typeId"].includes(key))
+            option.dataset.private = "";
+          el.add(option);
+        }
       else if (type !== "textarea") el.type = type;
       el.name = key;
       if (type === "checkbox") el.checked = !!value[key];
@@ -291,7 +343,7 @@ export function studyPanel({
     if (kind === "note") {
       if (action === "save") {
         input("title", "标题（选填）");
-        input("body", "Markdown 正文", "textarea");
+        markdownTools(input("body", "Markdown 正文", "textarea"));
         input("favorite", "收藏", "checkbox");
         links("tags", data.tags);
         const preview = element("div", form);
@@ -304,7 +356,7 @@ export function studyPanel({
     } else {
       if (kind === "relation") {
         const choices = Object.fromEntries(
-          data.notes.map((n) => [n.id, title(n)]),
+          (data.index ?? data.notes).map((n) => [n.id, title(n)]),
         );
         const from = input("fromNoteId", "起点", "", choices),
           to = input("toNoteId", "终点", "", choices);
@@ -319,7 +371,9 @@ export function studyPanel({
           Object.fromEntries(
             options.map((t) => [
               t.id,
-              t.name +
+              (t.system && document.documentElement.lang === "en"
+                ? t.en
+                : t.name) +
                 (t.direction === "both" ? " ↔" : " →") +
                 (t.description ? " · " + t.description : ""),
             ]),
@@ -370,7 +424,9 @@ export function studyPanel({
         input("color", "自定义颜色", "color");
       }
     }
-    button(form, "保存", async () => {
+    const actions = element("div", form);
+    actions.className = "edit-actions";
+    button(actions, "保存", async () => {
       form.disabled = true;
       try {
         await commit(value, true);
@@ -389,12 +445,13 @@ export function studyPanel({
             }),
           );
       });
-    button(form, "关闭", () => {
+    button(actions, "关闭", () => {
       if (canLeave()) {
         close();
         render();
       }
     });
+    form.append(actions);
     if (stored) {
       const row = data[kinds[kind]]?.find((x) => x.id === payload.id);
       notice.textContent = pending
@@ -427,13 +484,19 @@ export function studyPanel({
   }
   async function jump(row) {
     space.hide();
+    document.dispatchEvent(new Event("rrc-read"));
     if (page?.id !== row.documentId) await navigate(row.documentId);
     if (signal.aborted || page?.id !== row.documentId) return;
-    const latest = [
+    let latest = [
       ...data.annotations,
       ...data.notes.flatMap((n) => n.references),
     ].find((r) => r.id === row.id);
-    if (!latest) throw Error("来源已变化，请刷新");
+    if (!latest && row.note)
+      latest = (await api("/v2/notes/" + row.note)).notes[0].references.find(
+        (r) => r.id === row.id,
+      );
+    if (signal.aborted || page?.id !== row.documentId) return;
+    if (!latest) throw Error(t("来源已变化，请刷新"));
     focused = row.id;
     draw();
     page.reader.preview(latest.target);
@@ -450,7 +513,7 @@ export function studyPanel({
           : kind === "category"
             ? "删除分类将解除 " + row.impact + " 条关联，批注及其余分类保留。"
             : "确认删除？其他独立记录会保留。";
-      if (confirm(message))
+      if (confirm(t(message)))
         return commit(
           change(
             kind,
@@ -520,22 +583,51 @@ export function studyPanel({
     const select = element("select", list);
     select.setAttribute("aria-label", "筛选批注");
     select.add(new Option("全部批注 · " + data.annotations.length, ""));
-    for (const c of data.categories) select.add(new Option(c.name, c.id));
+    for (const c of data.categories) {
+      const option = new Option(c.name, c.id);
+      option.dataset.private = "";
+      select.add(option);
+    }
     select.value = filter;
     filter = select.value;
     select.onchange = () => {
       filter = select.value;
       render();
     };
-    for (const a of data.annotations.filter(
-      (m) => !filter || m.categories.includes(filter),
-    )) {
+    for (const [label, options, value, set] of [
+      [
+        "全部样式",
+        Object.entries(styles),
+        styleFilter,
+        (x) => (styleFilter = x),
+      ],
+      [
+        "全部颜色",
+        [...new Set(data.annotations.map((m) => m.color))].map((c) => [c, c]),
+        colorFilter,
+        (x) => (colorFilter = x),
+      ],
+    ]) {
+      const control = element("select", list);
+      control.setAttribute("aria-label", label);
+      control.add(new Option(t(label), ""));
+      for (const [key, name] of options) control.add(new Option(t(name), key));
+      control.value = options.some(([k]) => k === value) ? value : "";
+      set(control.value);
+      control.onchange = () => {
+        set(control.value);
+        render();
+      };
+    }
+    for (const a of data.annotations.filter(matches)) {
       const card = element("article", list);
       card.className = "note-card";
       const names = data.categories
         .filter((c) => a.categories.includes(c.id))
         .map((c) => c.name);
-      element("strong", card, [styles[a.style], ...names].join(" · "));
+      const label = element("strong", card);
+      element("span", label, styles[a.style]).className = "mark-label";
+      if (names.length) label.append(" · " + names.join(" · "));
       element("blockquote", card, a.anchor.quoteSnapshot);
       button(
         card,
@@ -573,7 +665,13 @@ export function studyPanel({
       });
       remove(card, "annotation", a);
     }
-    element("h4", list, "全部笔记 · " + data.notes.length);
+    element(
+      "h4",
+      list,
+      t("最近笔记") + " · " + (data.count ?? data.notes.length),
+    );
+    if (data.count > data.notes.length)
+      button(list, "查看全部", () => space.enter("library"));
     for (const n of data.notes) noteCard(list, n);
     draw();
     space.render();
@@ -610,6 +708,7 @@ export function studyPanel({
           change("note", n, "append", { source, confirmDuplicate: duplicate }),
         );
       });
+    button(card, "分享", () => share(n, data.tags, signal));
     remove(card, "note", n);
     n.references.forEach((r, i) => {
       const key = { referenceId: r.id, referenceRevision: r.revision };
@@ -667,6 +766,8 @@ export function studyPanel({
     });
   }
   const space = knowledgeSpace({
+    owner,
+    api,
     signal,
     button,
     element,
@@ -679,6 +780,7 @@ export function studyPanel({
     toolbar,
     title,
     noteCard,
+    resume: () => drafts?.list().filter((d) => d.payload.kind === "note") ?? [],
     read: () => data,
   });
   button(toolbar, "新建笔记", () => open(change("note")));
@@ -690,6 +792,27 @@ export function studyPanel({
   });
   refresh().catch(warn);
   return {
+    recent: () => data.notes.slice(0, 3),
+    enter: space.enter,
+    hide: space.hide,
+    quick: space.quick,
+    async appendSelection() {
+      const source = currentSource();
+      await space.pick(source, async (id) => {
+        const n = (await api("/v2/notes/" + id)).notes[0];
+        const duplicate = n.references.some(
+          (r) =>
+            r.documentId === source.documentId &&
+            r.anchor.parseId === source.parseId &&
+            JSON.stringify(r.anchor.ranges) === JSON.stringify(source.ranges),
+        );
+        if (duplicate && !confirm(t("该位置已引用，仍要追加？"))) return;
+        open(
+          change("note", n, "append", { source, confirmDuplicate: duplicate }),
+        );
+        element("small", editor, t("追加到") + " · " + title(n));
+      });
+    },
     canLeave,
     refresh,
     unprotected: () => unsafe,
@@ -704,6 +827,7 @@ export function studyPanel({
       ),
     async attach(context) {
       page = context;
+      languageLayer(context, document.querySelector(".view-controls"));
       layer = studyLayer(context);
       context.signal.addEventListener("abort", () => {
         if (page === context) {

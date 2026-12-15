@@ -1,13 +1,15 @@
 import { styles } from "./mark-styles.js";
 const hex = (v) => typeof v === "string" && /^#[a-f\d]{6}$/i.test(v);
 export const accountDefaults = {
-  theme: "system",
+  theme: "dark",
   language: "zh-CN",
   target: "zh-CN",
   readingTheme: "global",
   themes: [],
   style: "highlight",
   color: "#c28140",
+  noun: "#82cddd",
+  verb: "#f2b594",
   palette: ["#c28140", "#537963", "#b95176"],
 };
 export function validPreferences(v) {
@@ -20,6 +22,7 @@ export function validPreferences(v) {
     typeof v.style === "string" &&
     Object.hasOwn(styles, v.style) &&
     hex(v.color) &&
+    ["noun", "verb"].every((k) => v[k] === undefined || hex(v[k])) &&
     Array.isArray(v.palette) &&
     v.palette.length <= 32 &&
     v.palette.every(hex) &&
@@ -29,17 +32,26 @@ export function validPreferences(v) {
       (t) =>
         t &&
         Object.keys(t).every((k) =>
-          ["name", "background", "text"].includes(k),
+          [
+            "name",
+            "background",
+            "text",
+            "heading",
+            "muted",
+            "link",
+            "position",
+          ].includes(k),
         ) &&
         typeof t.name === "string" &&
         t.name.trim() &&
-        !["global", "light", "dark"].includes(t.name) &&
+        !["global", "light", "dark", "warm", "system"].includes(t.name) &&
         t.name.length <= 60 &&
         hex(t.background) &&
-        hex(t.text),
+        hex(t.text) &&
+        Object.entries(t).every(([k, v]) => k === "name" || hex(v)),
     ) &&
     new Set(v.themes.map((t) => t.name)).size === v.themes.length &&
-    (["global", "light", "dark"].includes(v.readingTheme) ||
+    (["global", "light", "dark", "warm", "system"].includes(v.readingTheme) ||
       v.themes.some((t) => t.name === v.readingTheme))
   );
 }
@@ -53,7 +65,15 @@ export function deviceLayout(owner, storage = localStorage) {
     columns: 50,
     notes: true,
     translation: true,
-    home: "last",
+    home: "auto",
+    family: "serif",
+    targetFont: 16,
+    targetLine: 1.95,
+    targetFamily: "serif",
+    targetGap: 20,
+    targetWidth: 100,
+    source: true,
+    notesWidth: 26,
     cards: "default",
     review: "time",
   };

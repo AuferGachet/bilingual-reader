@@ -24,7 +24,7 @@ function field(value, limit = 2000) {
 const columns =
   "e.id,e.fromNoteId,e.toNoteId,e.typeId,e.direction,e.explanation,e.created,e.updated,e.revision";
 export function knowledgeFor({ get, all, run }) {
-  function graph(after) {
+  function graph(after, only) {
     const relationTypes = [
       ...presets,
       ...all(
@@ -35,8 +35,9 @@ export function knowledgeFor({ get, all, run }) {
       `SELECT ${columns} FROM note_relations e
  JOIN notes a ON a.owner=e.owner AND a.id=e.fromNoteId
  JOIN notes b ON b.owner=e.owner AND b.id=e.toNoteId
- WHERE e.owner=? AND a.deleted IS NULL AND b.deleted IS NULL AND e.id>? ORDER BY e.id LIMIT ?`,
+ WHERE e.owner=? AND a.deleted IS NULL AND b.deleted IS NULL AND e.id>? ${only ? "AND e.id=?" : ""} ORDER BY e.id LIMIT ?`,
       after ?? "",
+      ...(only ? [only] : []),
       after === undefined ? -1 : 501,
     );
     const more = after !== undefined && relations.length > 500;

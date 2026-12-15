@@ -1,8 +1,14 @@
+import { paper, restoreRound, rememberRound } from "../../experience/cards.js";
+import { share } from "../../experience/share.js";
+import { t } from "../../experience/locale.js";
 import "./space.css";
 import { searchNotes, project, reviewSequence, prune } from "./query.js";
 import { drawMap } from "./map.js";
 
 export function knowledgeSpace({
+  owner,
+  api,
+  resume,
   signal,
   button,
   element: el,
@@ -22,6 +28,7 @@ export function knowledgeSpace({
     "笔记库",
     () => show(),
   );
+  trigger.classList.add("notes-trigger");
   document.querySelector("#library-open").after(trigger);
   const dialog = el("dialog", document.body);
   dialog.className = "knowledge study-panel";
@@ -46,12 +53,52 @@ export function knowledgeSpace({
     random = false,
     order = "created",
     limit = 60;
+  let saved = restoreRound(owner),
+    pickNote,
+    previousFilters,
+    full,
+    loading,
+    queryKey,
+    queryIds,
+    queryTimer,
+    roundKey;
+  function loadNote(id) {
+    if (full?.id === id && full.revision === notes.get(id)?.revision)
+      return full;
+    if (loading !== id) {
+      loading = id;
+      api("/v2/notes/" + id)
+        .then((r) => {
+          if (signal.aborted || loading !== id || !visible()) return;
+          loading = null;
+          full = r.notes[0];
+          if (full.revision !== notes.get(id)?.revision) return refresh();
+          render();
+        })
+        .catch((e) => {
+          if (!signal.aborted) {
+            loading = null;
+            notice.textContent = e.message;
+            body.textContent = t("读取失败，请刷新重试");
+          }
+        });
+    }
+    return null;
+  }
   const view = { x: 0, y: 0, zoom: 1 };
   const resetView = () => Object.assign(view, { x: 0, y: 0, zoom: 1 });
   const visible = () => dialog.open;
+  function endPick() {
+    if (pickNote) filters = previousFilters;
+    pickNote = null;
+  }
   function hide() {
     if (!visible()) return;
     dialog.close();
+    loading = null;
+    full = null;
+    endPick();
+    clearTimeout(queryTimer);
     toolbar.after(notice, editor);
     body.replaceChildren();
   }
@@ -68,6 +115,7 @@ export function knowledgeSpace({
     { once: true },
   );
   function go(next) {
+    endPick();
     mode = next;
     detail = null;
     scroll = 0;
@@ -88,7 +136,7 @@ export function knowledgeSpace({
       resetView();
     }
     desk.append(notice, editor);
-    dialog.showModal();
+    if (!dialog.open) dialog.showModal();
     body.textContent = "正在读取笔记…";
     try {
       await refresh();
@@ -110,6 +158,35 @@ export function knowledgeSpace({
   button(nav, "＋ 新建笔记", () => open(change("note")));
   button(nav, "刷新", refresh);
   button(nav, "返回阅读", hide);
+  const mobile = el("div", dialog);
+  mobile.className = "dock";
+  for (const [label, fn] of [
+    ["Read", hide],
+    ["Reflect", () => go("review")],
+    ["Connect", () => go("graph")],
+    ["随手记", () => quick()],
+  ])
+    button(mobile, label, fn);
+  async function quick() {
+    if (!visible()) {
+      mode = "library";
+      detail = null;
+      show().catch((e) => {
+        if (!signal.aborted) notice.textContent = e.message;
+      });
+    }
+    if (signal.aborted) return;
+    let newest;
+    try {
+      newest = resume().find((d) => !d.payload.id && !d.payload.source);
+    } catch {}
+    if (newest && confirm(t("恢复上次未提交的随手记？")))
+      open(newest.payload, newest);
+    else open(change("note"));
+    const field = editor.querySelector("textarea");
+    field?.focus();
+    field?.scrollIntoView({ block: "nearest" });
+  }
   function row(parent, cls = "k-row") {
     const r = el("div", parent);
     r.className = cls;
@@ -118,7 +195,16 @@ export function knowledgeSpace({
   function select(parent, label, value, choices, update) {
     const s = el("select", parent);
     s.setAttribute("aria-label", label);
-    for (const [id, text] of choices) s.add(new Option(text, id));
+    for (const [id, text] of choices) {
+      const opt = new Option(text, id);
+      if (
+        (label === "来源" && id && id !== "free") ||
+        label === "中心笔记" ||
+        String(id).length === 36
+      )
+        opt.dataset.private = "";
+      s.add(opt);
+    }
     s.value = value;
     s.onchange = () => {
       update(s.value);
@@ -149,6 +235,7 @@ export function knowledgeSpace({
       update("query", q.value);
       render();
       const next = body.querySelector("input");
+      if (!next) return;
       next.focus();
       next.setSelectionRange(pos, pos);
     };
@@ -219,6 +306,7 @@ export function knowledgeSpace({
     }
   }
   function inspect(id) {
+    if (pickNote) return pickNote(id);
     scroll = body.scrollTop;
     detail = id;
     render();
@@ -250,7 +338,8 @@ export function knowledgeSpace({
   }
   let notes, tags, types;
   function edgeName(e) {
-    return types.get(e.typeId)?.name ?? "关系";
+    const type = types.get(e.typeId);
+    return type?.system ? t(type.name) : (type?.name ?? t("关系"));
   }
   function edgeText(e) {
     return (
@@ -266,7 +355,7 @@ export function knowledgeSpace({
     );
   }
   function editEdge(n, e) {
-    const next = read().notes.find((v) => v.id !== n.id);
+    const next = (read().index ?? read().notes).find((v) => v.id !== n.id);
     if (!next) {
       notice.textContent = "请先创建另一条笔记";
       return;
@@ -502,63 +591,149 @@ export function knowledgeSpace({
       review = null;
       render();
     });
+    const key = JSON.stringify([
+      filters.tags ?? [],
+      filters.source ?? "",
+      !!filters.favorite,
+      !!filters.untagged,
+      !!filters.any,
+      filters.query ?? "",
+      random,
+      order,
+    ]);
+    if (saved?.key === key) review = prune(saved, notes);
+    saved = null;
+    if (roundKey && roundKey !== key) review = null;
+    roundKey = key;
     review ??= reviewSequence(filtered, random ? Math.random : null);
+    if (!rememberRound(owner, review, key))
+      notice.textContent = t("本机存储不可用");
     const { ids, index } = review;
     if (!ids.length)
       return el("p", body, "本轮暂无笔记，请清除筛选或开始新一轮。");
+    const n = loadNote(ids[index]);
+    if (!n) {
+      el("p", body, t("正在读取笔记…"));
+      return;
+    }
     const card = row(body, "k-card");
     card.tabIndex = 0;
-    el(
+    card.setAttribute("role", "group");
+    card.setAttribute("aria-label", t("按住纸张拖动或使用左右方向键"));
+    const count = el(
       "small",
       card,
-      index +
-        1 +
+      "Nº " +
+        String(index + 1).padStart(2, "0") +
         " / " +
         ids.length +
-        " · 拖动卡片或使用左右方向键" +
-        (index === ids.length - 1 ? " · 本轮末尾" : ""),
+        (index === ids.length - 1 ? " · " + t("本轮末尾") : ""),
     );
-    const n = notes.get(ids[index]);
-    el("h2", card, title(n));
-    el("p", card, n.body || n.references[0]?.anchor.quoteSnapshot);
-    button(card, "查看详情", () => inspect(n.id));
+    count.setAttribute("aria-live", "polite");
+    if (n.title) el("h2", card, n.title);
+    const content = el(
+      "p",
+      card,
+      n.body || n.references[0]?.anchor.quoteSnapshot,
+    );
+    content.tabIndex = 0;
+    const actions = row(card);
+    button(actions, "查看详情", () => inspect(n.id));
+    button(actions, "分享", () => share(n, read().tags, signal));
     const flip = (step) => {
-      review.index = Math.max(0, Math.min(ids.length - 1, index + step));
+      const next = index + step;
+      if (next < 0 || next >= ids.length) return;
+      review.index = next;
       render();
-      body.querySelector(".k-card")?.focus();
     };
-    card.onkeydown = (e) => {
-      if (["ArrowRight", "ArrowLeft"].includes(e.key)) {
-        e.preventDefault();
-        flip(e.key === "ArrowRight" ? 1 : -1);
-      }
-    };
-    card.onpointerdown = (e) => {
-      if (e.target.closest("button")) return;
-      card.setPointerCapture(e.pointerId);
-      const start = e.clientX;
-      card.onpointerup = (p) => {
-        if (Math.abs(p.clientX - start) > 45) flip(p.clientX < start ? 1 : -1);
-      };
-    };
+    paper(card, flip, () => inspect(n.id));
+    const alt = el("details", top);
+    el("summary", alt, t("辅助翻页"));
+    button(alt, "上一张", () => flip(-1));
+    button(alt, "下一张", () => flip(1));
+    if (
+      document.activeElement === document.body ||
+      document.activeElement === dialog
+    )
+      card.focus({ preventScroll: true });
   }
   const needsGraph = () =>
     visible() && !!(detail || mode === "graph" || mode === "manage");
+  function requiresIndex(size) {
+    return (
+      mode !== "library" ||
+      !!detail ||
+      limit > size ||
+      !!filters.query ||
+      !!filters.source ||
+      !!filters.tags?.length ||
+      !!filters.untagged ||
+      !!filters.favorite ||
+      !!(filters.sort && filters.sort !== "updated")
+    );
+  }
   function render() {
     if (!visible()) return;
-    const data = read();
-    if (needsGraph() && !data.relations) {
-      body.textContent = "正在读取知识关系…";
-      refresh().catch((e) => {
-        if (!signal.aborted)
-          body.textContent = "读取失败，请刷新重试 · " + e.message;
-      });
+    dialog.dataset.mode = detail ? "detail" : mode;
+    const current = read();
+    if (!current.index) return;
+    const data = { ...current, notes: current.index };
+    if (current !== queryKey?.current || queryKey.term !== filters.query) {
+      clearTimeout(queryTimer);
+      queryIds = null;
+      const key = (queryKey = { current, term: filters.query });
+      if (filters.query?.trim())
+        queryTimer = setTimeout(async () => {
+          try {
+            const ids = await api("/v2/notes/search", {
+              method: "POST",
+              body: { query: key.term.trim() },
+            });
+            if (!signal.aborted && queryKey === key && visible()) {
+              queryIds = new Set(ids);
+              if (!detail && mode === "review" && !saved) review = null;
+              const input = body.querySelector("input[type=search]"),
+                pos =
+                  input === document.activeElement
+                    ? input.selectionStart
+                    : null;
+              render();
+              const next = body.querySelector("input[type=search]");
+              if (next && pos !== null) {
+                next.focus();
+                next.setSelectionRange(pos, pos);
+              }
+            }
+          } catch (e) {
+            if (!signal.aborted) notice.textContent = e.message;
+          }
+        }, 220);
+    }
+    if (
+      (needsGraph() && !data.relations) ||
+      (current.moreNotes && requiresIndex(current.index.length))
+    ) {
+      const typing = body.querySelector("input[type=search]");
+      const restoreFocus = typing && document.activeElement === typing;
+      if (!restoreFocus) body.textContent = t("正在读取笔记…");
+      refresh()
+        .then(() => {
+          if (!signal.aborted && restoreFocus && visible() && filters.query) {
+            const q = body.querySelector("input[type=search]");
+            q?.focus();
+            q?.setSelectionRange(q.value.length, q.value.length);
+          }
+        })
+        .catch((e) => {
+          if (!signal.aborted)
+            body.textContent = "读取失败，请刷新重试 · " + e.message;
+        });
       return;
     }
     notes = new Map(data.notes.map((n) => [n.id, n]));
     tags = new Map(data.tags.map((t) => [t.id, t.name]));
     types = new Map((data.relationTypes ?? []).map((t) => [t.id, t]));
-    if (review) review = prune(review, notes);
+    if (review && !current.moreNotes) review = prune(review, notes);
     if (
       filters.source &&
       filters.source !== "free" &&
@@ -572,8 +747,30 @@ export function knowledgeSpace({
     body.replaceChildren();
     for (const b of nav.querySelectorAll("[data-mode]"))
       b.setAttribute("aria-pressed", b.dataset.mode === mode);
+    if (data.next && (detail || mode === "graph")) {
+      button(
+        body,
+        t("继续加载关系") + " · " + data.relations.length,
+        async () => {
+          const target = read();
+          const batch = await api(
+            "/v2/relations?after=" + encodeURIComponent(target.next),
+          );
+          if (target !== read() || signal.aborted) return;
+          target.relations.push(...batch.relations);
+          target.next = batch.next;
+          render();
+        },
+      );
+      el("small", body, t("仅显示已加载的关系，加载完成后可筛选孤立节点"));
+      isolation = "";
+    }
     if (detail && notes.has(detail)) {
-      const n = notes.get(detail);
+      const n = loadNote(detail);
+      if (!n) {
+        body.textContent = t("正在读取笔记…");
+        return;
+      }
       button(body, "← 返回", () => {
         detail = null;
         render();
@@ -613,20 +810,72 @@ export function knowledgeSpace({
     );
     if (mode === "manage") return manage(data);
     filterBar(data);
-    const filtered = searchNotes(
-      data,
-      mode === "review" ? { ...filters, sort: order } : filters,
-    );
+    if (mode === "review" && matchMedia("(max-width:760px)").matches) {
+      const fields = body.querySelectorAll(":scope > .k-row");
+      const filtersPanel = el("details", body);
+      el("summary", filtersPanel, t("筛选与搜索"));
+      filtersPanel.append(...fields);
+      filtersPanel.open = !!filters.query;
+    }
+    const scope = queryIds
+      ? { ...data, notes: data.notes.filter((n) => queryIds.has(n.id)) }
+      : data;
+    const filtered = searchNotes(scope, {
+      ...filters,
+      query: queryIds ? "" : filters.query,
+      sort: mode === "review" ? order : filters.sort,
+    });
+    if (pickNote) el("h3", body, t("选择要追加的笔记"));
     if (mode === "graph") return graph(data, filtered);
+    if (mode === "review" && filters.query?.trim() && !queryIds) return;
     if (mode === "review") return cards(filtered);
-    el("small", body, "共 " + filtered.length + " 条笔记");
+    el(
+      "small",
+      body,
+      "共 " + (current.moreNotes ? current.count : filtered.length) + " 条笔记",
+    );
     if (!filtered.length) el("p", body, "暂无匹配笔记，试试清除筛选。");
     for (const n of filtered.slice(0, limit)) summary(body, n);
-    if (filtered.length > limit)
+    if (filtered.length > limit || current.moreNotes)
       button(body, "加载更多", () => {
         limit += 60;
         render();
       });
   }
-  return { show, hide, render, needsGraph };
+  async function enter(next, id) {
+    endPick();
+    detail = id;
+    mode = next;
+    if (next === "review" && saved) {
+      try {
+        const [tags, source, favorite, untagged, any, query, shuffle, sort] =
+          JSON.parse(saved.key);
+        filters = { tags, source, favorite, untagged, any, query };
+        random = shuffle;
+        order = sort;
+      } catch {
+        saved = null;
+      }
+    }
+    await show();
+  }
+  return {
+    show,
+    hide,
+    visible,
+    render,
+    needsGraph,
+    requiresIndex,
+    enter,
+    quick,
+    async pick(source, fn) {
+      previousFilters = filters;
+      filters = {};
+      mode = "library";
+      detail = null;
+      pickNote = fn;
+      await show();
+      if (visible()) body.querySelector("input")?.focus();
+    },
+  };
 }

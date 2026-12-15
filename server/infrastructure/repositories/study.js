@@ -63,7 +63,7 @@ export function studyFor({
       id,
     ).map((x) => x.category);
 
-  function study(documentId) {
+  function study(documentId, window) {
     const parses = new Map();
     function source(row) {
       const { doc: id, body } = location(row.id);
@@ -81,8 +81,14 @@ export function studyFor({
       };
     }
     return {
-      notes: all(
-        "SELECT * FROM notes WHERE owner=? AND deleted IS NULL ORDER BY updated DESC",
+      notes: (window
+        ? all(
+            `SELECT * FROM notes WHERE owner=? AND deleted IS NULL ORDER BY updated DESC,id LIMIT ?`,
+            window,
+          )
+        : all(
+            "SELECT * FROM notes WHERE owner=? AND deleted IS NULL ORDER BY updated DESC",
+          )
       ).map((n) => ({
         ...n,
         tags: all(
@@ -100,6 +106,105 @@ export function studyFor({
       ),
       tags: all("SELECT * FROM note_tags WHERE owner=? ORDER BY name"),
     };
+  }
+  // Read the reader sidebar independently of the whole cross-document library.
+  function sidebar(documentId, limit) {
+    const page = study(documentId, limit);
+    const shown = new Set(page.notes.map((n) => n.id));
+    page.count = get(
+      "SELECT count(*) AS n FROM notes WHERE owner=? AND deleted IS NULL",
+    ).n;
+    page.hints = [];
+    if (documentId && page.count > limit) {
+      const rows = all(
+        `SELECT r.id,r.note,s.body FROM note_references r JOIN notes n ON n.owner=r.owner AND n.id=r.note
+        JOIN study_anchors s ON s.owner=r.owner AND s.id=r.id WHERE r.owner=? AND n.deleted IS NULL AND s.doc=?`,
+        documentId,
+      );
+      const parse = rows.length ? version(documentId) : null;
+      page.hints = rows
+        .filter((r) => !shown.has(r.note))
+        .map((r) => ({
+          id: r.id,
+          documentId,
+          target: resolveAnchor(JSON.parse(r.body), parse, "active"),
+        }));
+    }
+    return page;
+  }
+  function notePage(after = "", id) {
+    const cursor =
+      after &&
+      get(
+        "SELECT updated FROM notes WHERE owner=? AND id=? AND deleted IS NULL",
+        after,
+      );
+    if (after && !cursor) fail(409, "笔记列表已变化，请刷新");
+    const rows = id
+      ? all(
+          "SELECT * FROM notes WHERE owner=? AND deleted IS NULL AND id=?",
+          id,
+        )
+      : all(
+          "SELECT id,title,substr(body,1,180) body,favorite,created,updated,revision FROM notes WHERE owner=? AND deleted IS NULL AND (updated<? OR (updated=? AND id>?)) ORDER BY updated DESC,id LIMIT 201",
+          cursor?.updated ?? "~",
+          cursor?.updated ?? "~",
+          after,
+        );
+    if (id && !rows.length) fail(404, "记录不存在");
+    const more = rows.length > 200;
+    if (more) rows.pop();
+    const keys = JSON.stringify(rows.map((n) => n.id)),
+      byId = new Map(
+        rows.map((n) => [n.id, { ...n, tags: [], references: [] }]),
+      );
+    for (const { note, tag } of all(
+      "SELECT note,tag FROM note_tag_links WHERE owner=? AND note IN (SELECT value FROM json_each(?))",
+      keys,
+    ))
+      byId.get(note).tags.push(tag);
+    const versions = new Map();
+    for (const { doc: documentId, body: raw, status, ...r } of all(
+      `SELECT ${id ? "r.*" : "r.note,r.source"},s.doc,${id ? "s.body" : "substr(json_extract(s.body,'$.quoteSnapshot'),1,180)"} body,d.status FROM note_references r JOIN study_anchors s USING(owner,id) LEFT JOIN documents d ON d.owner=r.owner AND d.id=s.doc WHERE r.owner=? AND r.note IN (SELECT value FROM json_each(?)) ORDER BY r.ordinal`,
+      keys,
+    )) {
+      const note = byId.get(r.note);
+      if (id) {
+        if (status === "active" && !versions.has(documentId))
+          versions.set(documentId, version(documentId));
+        const anchor = JSON.parse(raw);
+        note.references.push({
+          ...r,
+          documentId,
+          anchor,
+          target: resolveAnchor(
+            anchor,
+            versions.get(documentId),
+            status ?? "deleted",
+          ),
+        });
+      } else
+        note.references.push({
+          documentId,
+          source: r.source,
+          anchor: { quoteSnapshot: raw },
+        });
+    }
+    return { notes: [...byId.values()], next: more ? rows.at(-1).id : null };
+  }
+  function search(term) {
+    if (typeof term !== "string" || !term || term.length > 500) invalid();
+    const q = term.toLowerCase();
+    return all(
+      `SELECT id FROM notes n WHERE owner=? AND deleted IS NULL AND (
+      instr(lower(title),?) OR instr(lower(body),?) OR EXISTS(SELECT 1 FROM note_references r JOIN study_anchors s USING(owner,id) WHERE r.owner=n.owner AND r.note=n.id AND (instr(lower(r.reflection),?) OR instr(lower(json_extract(s.body,'$.quoteSnapshot')),?)))
+      OR EXISTS(SELECT 1 FROM note_tag_links l JOIN note_tags t ON t.owner=l.owner AND t.id=l.tag WHERE l.owner=n.owner AND l.note=n.id AND instr(lower(t.name),?)))`,
+      q,
+      q,
+      q,
+      q,
+      q,
+    ).map((n) => n.id);
   }
   function locate(id, source, action = "create") {
     if (!source || typeof source !== "object") invalid();
@@ -455,5 +560,12 @@ export function studyFor({
     }
     return receipt;
   }
-  return { study, mutateStudy, graph: knowledge.graph };
+  return {
+    study,
+    sidebar,
+    notePage,
+    search,
+    mutateStudy,
+    graph: knowledge.graph,
+  };
 }
