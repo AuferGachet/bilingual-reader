@@ -36,13 +36,18 @@ export function studyLayer({ left, parse, signal }) {
     layer.replaceChildren();
     const base = layer.getBoundingClientRect(),
       seen = new Set(),
-      counts = new Map();
+      counts = new Map(),
+      overlaps = new Map();
     for (const mark of marks.toSorted(
       (a, b) => Number(b.id === focused) - Number(a.id === focused),
     )) {
       for (const r of boxes(mark)) {
         const key = [r.left, r.top, r.width, r.height].join();
-        if (seen.has(key)) continue;
+        if (seen.has(key)) {
+          const y = Math.round(r.top - base.top);
+          overlaps.set(y, (overlaps.get(y) ?? 1) + 1);
+          continue;
+        }
         seen.add(key);
         const line = document.createElement("i");
         line.dataset.style = mark.style;
@@ -56,6 +61,12 @@ export function studyLayer({ left, parse, signal }) {
         });
         layer.append(line);
       }
+    }
+    for (const [top, n] of overlaps) {
+      const badge = document.createElement("b");
+      badge.textContent = "×" + n;
+      badge.style.cssText = "left:auto;right:1px;top:" + top + "px";
+      layer.append(badge);
     }
     for (const ref of references) {
       const r = boxes(ref)[0];

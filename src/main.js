@@ -1,3 +1,4 @@
+import { noteMarkdown } from "./experience/note-markdown.js";
 import { safetyPanel } from "./safety.js";
 import "./safety.css";
 import { studyPanel } from "./study.js";
@@ -14,6 +15,9 @@ import {
 } from "./versioned-reader.js";
 import { hash } from "./snapshot.js";
 import "./style.css";
+import "./experience/editorial.css";
+import { workspace } from "./experience/workspace.js";
+import { t } from "./experience/locale.js";
 import {
   flatText,
   textRange,
@@ -204,6 +208,7 @@ function captureSelection() {
       quote: selection.toString().slice(0, 6000),
     };
     $("#selection-hint").textContent = "已选中原文行／文字 · 对应中文短句联动";
+    document.dispatchEvent(new Event("rrc-selected"));
   }
 }
 left.addEventListener("mouseup", captureSelection);
@@ -760,57 +765,38 @@ function resetView(next) {
       owner: user.id,
       signal: sessionScope.signal,
       status,
-      markdown: (text) =>
-        DOMPurify.sanitize(marked.parse(text), {
-          ALLOWED_TAGS: [
-            "p",
-            "br",
-            "strong",
-            "em",
-            "del",
-            "a",
-            "pre",
-            "code",
-            "blockquote",
-            "ul",
-            "ol",
-            "li",
-            "h1",
-            "h2",
-            "h3",
-            "h4",
-            "h5",
-            "h6",
-            "hr",
-            "table",
-            "thead",
-            "tbody",
-            "tr",
-            "th",
-            "td",
-          ],
-          ALLOWED_ATTR: ["href", "title"],
-          ALLOW_DATA_ATTR: false,
-          ALLOW_ARIA_ATTR: false,
-        }),
+      markdown: noteMarkdown,
       reveal() {
+        document.dispatchEvent(new Event("rrc-edit"));
         $("#show-notes").checked = true;
         updateColumns();
       },
       navigate: loadDocument,
     });
+    workspace({
+      signal: sessionScope.signal,
+      study,
+      safety,
+      showLibrary,
+      fitPDF,
+      status,
+    });
   }
   status(user ? "" : "已清除本地阅读视图，请重新登录。");
 }
 function lastDocument() {
-  if (safety?.home === "example") return "example-md";
-  return (
-    (user &&
-      localStorage.getItem(
-        (isolated ? "reader:b1:" : "reader:last:") + user.id,
-      )) ||
-    "example-md"
-  );
+  try {
+    if (safety?.home === "example") return "example-md";
+    return (
+      (user &&
+        localStorage.getItem(
+          (isolated ? "reader:b1:" : "reader:last:") + user.id,
+        )) ||
+      "example-md"
+    );
+  } catch {
+    return "example-md";
+  }
 }
 let initialized = false,
   checking = false;
@@ -1047,10 +1033,16 @@ async function loadDocument(id) {
 }
 function fitPDF() {
   left.querySelectorAll(".pdf-page").forEach((w) => {
-    const width = Math.max(
-        120,
-        left.clientWidth - (innerWidth < 760 ? 10 : 36),
-      ),
+    if (!left.clientWidth) return;
+    const fit = Math.max(120, left.clientWidth - (innerWidth < 760 ? 10 : 36));
+    const width =
+        left.dataset.zoom === "page"
+          ? Math.min(
+              fit,
+              ((left.clientHeight - 40) * Number(w.dataset.width)) /
+                Number(w.dataset.height),
+            )
+          : fit * (Number(left.dataset.zoom) || 1),
       scale = width / Number(w.dataset.width);
     w.style.width = width + "px";
     w.style.height = Number(w.dataset.height) * scale + "px";
@@ -1068,6 +1060,7 @@ function updateColumns() {
     !$("#show-translation").checked,
   );
   $("#notes-column").hidden = !showNotes;
+  left.dispatchEvent(new Event("rrc-layout"));
   requestAnimationFrame(fitPDF);
 }
 $("#show-notes").onchange = updateColumns;
@@ -1350,9 +1343,13 @@ async function openVersion(id) {
   await safety.ready;
   signal.throwIfAborted();
   language = safety.target;
-  localStorage.setItem("reader:b1:" + user.id, id);
+  try {
+    localStorage.setItem("reader:b1:" + user.id, id);
+  } catch {
+    status(t("本机存储不可用"));
+  }
   $("#title").textContent = doc.name;
-  $("#meta").textContent = "隔离文档 · 版本 " + doc.revision;
+  $("#meta").textContent = doc.type.toUpperCase() + " · v" + doc.revision;
   const changeLanguage = (lang) => {
     if (busy && lang !== language) return;
     language = lang;
@@ -1481,4 +1478,5 @@ async function openVersion(id) {
     reader,
     selection: () => selectedAnchor(parse, preciseSelection, left),
   });
+  if (!signal.aborted) document.dispatchEvent(new Event("rrc-ready"));
 }

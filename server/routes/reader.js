@@ -75,6 +75,11 @@ export async function readerRoute({
     return ok({ id });
   }
   if (resource === "relations") {
+    if (method === "GET" && parts.length === 2 && id) {
+      const edge = repo.graph("", id).relations[0];
+      if (!edge) fail(404, "记录不存在");
+      return ok(edge);
+    }
     if (method === "GET" && parts.length === 1)
       return ok(
         repo.graph(
@@ -96,7 +101,24 @@ export async function readerRoute({
       );
     }
   }
+  if (resource === "notes" && parts.length <= 2) {
+    if (method === "GET")
+      return ok(
+        repo.notePage(
+          new URL(req.url, "http://localhost").searchParams.get("after") ?? "",
+          id,
+        ),
+      );
+    if (method === "POST" && id === "search")
+      return ok(repo.search((await read()).query));
+  }
   if (resource === "study") {
+    if (
+      method === "GET" &&
+      parts.length <= 2 &&
+      new URL(req.url, "http://localhost").searchParams.has("sidebar")
+    )
+      return ok(repo.sidebar(id, 12));
     if (method === "GET" && parts.length <= 2) return ok(repo.study(id));
     if (method === "POST" && parts.length === 1)
       return ok(repo.mutateStudy(await read(2 * 1024 * 1024)));
