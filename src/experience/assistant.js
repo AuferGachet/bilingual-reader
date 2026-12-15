@@ -1,15 +1,7 @@
+import { t } from "./locale.js";
 import { adoptionJournal } from "./adoption.js";
 import { modes } from "./ai-presets.js";
 import "./assistant.css";
-const labels = {
-  note: "笔记",
-  document: "原文",
-  selection: "选区",
-  annotation: "批注",
-  translation: "有效整段译文",
-  relation: "关系",
-};
-const choices = Object.entries(modes).map(([v, [label]]) => [v, label]);
 const op = () => crypto.randomUUID();
 function el(parent, tag, text) {
   const e = document.createElement(tag);
@@ -48,10 +40,19 @@ export function assistant({ owner, api, signal, refresh, go }) {
     page = "new",
     asset,
   } = {}) {
+    const labels = {
+      note: t("笔记"),
+      document: t("原文"),
+      selection: t("选区"),
+      annotation: t("批注"),
+      translation: t("有效整段译文"),
+      relation: t("关系"),
+    };
+    const choices = Object.entries(modes).map(([v, [label]]) => [v, t(label)]);
     const dialog = el(document.body, "dialog");
     dialog.className = "ai-sheet";
     dialog.dataset.private = "";
-    dialog.setAttribute("aria-label", "阅读助手");
+    dialog.setAttribute("aria-label", t("阅读助手"));
     const head = el(dialog, "header"),
       status = el(dialog, "p"),
       recovery = el(dialog, "div"),
@@ -84,7 +85,7 @@ export function assistant({ owner, api, signal, refresh, go }) {
           await fn(b);
         } catch (e) {
           if (active() && (old === generation || !b.isConnected))
-            status.textContent = e.message;
+            status.textContent = t(e.message);
         } finally {
           b.disabled = false;
         }
@@ -98,7 +99,7 @@ export function assistant({ owner, api, signal, refresh, go }) {
     function leave() {
       if (
         (dirty || running) &&
-        !confirm("离开将丢弃临时分析。已发出的请求仍可能计费。继续？")
+        !confirm(t("离开将丢弃临时分析。已发出的请求仍可能计费。继续？"))
       )
         return false;
       release();
@@ -122,8 +123,8 @@ export function assistant({ owner, api, signal, refresh, go }) {
       leave();
     };
     function reset() {
-      if (running) throw Error("请先停止当前任务");
-      if (dirty && !confirm("丢弃未保存的分析并离开？")) return false;
+      if (running) throw Error(t("请先停止当前任务"));
+      if (dirty && !confirm(t("丢弃未保存的分析并离开？"))) return false;
       release();
       dirty = false;
       previous = null;
@@ -131,19 +132,19 @@ export function assistant({ owner, api, signal, refresh, go }) {
       chosen.clear();
       return true;
     }
-    el(head, "strong", "rrc. / 阅读助手");
+    el(head, "strong", t("rrc. / 阅读助手"));
     if (page !== "provenance") {
-      button(head, "新分析", () => {
+      button(head, t("新分析"), () => {
         if (reset()) compose();
       });
-      button(head, "分析历史", () => {
+      button(head, t("分析历史"), () => {
         if (reset()) return history();
       });
-      button(head, "个人框架", () => {
+      button(head, t("个人框架"), () => {
         if (reset()) frames();
       });
     }
-    button(head, "关闭", leave);
+    button(head, t("关闭"), leave);
     dialog.showModal();
     function journal() {
       return adoptionJournal(owner, call);
@@ -155,31 +156,31 @@ export function assistant({ owner, api, signal, refresh, go }) {
         target.label +
           " · " +
           (target.kind === "relation"
-            ? "建立关系"
+            ? t("建立关系")
             : target.id
-              ? "追加正文"
-              : "新建 " + target.title),
+              ? t("追加正文")
+              : t("新建 ") + target.title),
       );
       el(parent, "article", target.content);
-      el(parent, "p", "AI 来源 · " + sources.map(label).join("、"));
+      el(parent, "p", t("AI 来源 · ") + sources.map(label).join("、"));
       if (target.attach)
         for (const source of sources.filter((s) => s.ranges))
           el(
             parent,
             "blockquote",
-            "添加引用 · " + source.label + "\n" + source.quoteSnapshot,
+            t("添加引用 · ") + source.label + "\n" + source.quoteSnapshot,
           );
     }
     async function acknowledged(entry) {
       if (!active()) return;
       journal().clear(entry);
       recovery.replaceChildren();
-      status.textContent = "已写入";
+      status.textContent = t("已写入");
       try {
         await refresh();
         cat = await call("catalog");
       } catch {
-        status.textContent = "已写入，列表刷新失败，请刷新查看";
+        status.textContent = t("已写入，列表刷新失败，请刷新查看");
       }
     }
     // Looking up a receipt is read-only. Only a user's explicit retry can write.
@@ -189,52 +190,54 @@ export function assistant({ owner, api, signal, refresh, go }) {
       if (!entry) return false;
       recovery.replaceChildren();
       dialog.scrollTop = 0;
-      const line = el(recovery, "p", "正在核对此前的采纳结果…");
+      const line = el(recovery, "p", t("正在核对此前的采纳结果…"));
       try {
         const state = await store.check(entry);
         if (!active() || !line.isConnected) return true;
         if (state.status === "committed") {
           const r = state.receipt;
           line.textContent =
-            "已核实此前采纳成功 · " +
+            t("已核实此前采纳成功 · ") +
             (entry.pending.kind === "relation"
-              ? "知识关系"
+              ? t("知识关系")
               : entry.pending.id
-                ? "追加正文"
-                : "新建笔记") +
+                ? t("追加正文")
+                : t("新建笔记")) +
             " · " +
             r.id +
             " · v" +
             r.revision +
-            "，无需重复写入。";
-          button(recovery, "知道了", async () => {
+            t("，无需重复写入。");
+          button(recovery, t("知道了"), async () => {
             await acknowledged(entry);
             await recover();
           });
         } else if (state.status === "expired") {
-          line.textContent =
-            "此前操作没有提交回执，确认已失效。请重新预览后决定是否采纳。";
-          button(recovery, "知道了", () => {
+          line.textContent = t(
+            "此前操作没有提交回执，确认已失效。请重新预览后决定是否采纳。",
+          );
+          button(recovery, t("知道了"), () => {
             store.clear(entry);
             recovery.replaceChildren();
             return recover();
           });
         } else {
-          line.textContent =
-            "暂未收到采纳回执。可用原操作编号重新确认，已提交的内容不会重复写入。";
+          line.textContent = t(
+            "暂未收到采纳回执。可用原操作编号重新确认，已提交的内容不会重复写入。",
+          );
           showTarget(recovery, state);
-          button(recovery, "确认重试原操作", async () => {
+          button(recovery, t("确认重试原操作"), async () => {
             try {
               await store.retry(entry);
               await acknowledged(entry);
             } catch (e) {
-              line.textContent = e.message;
+              line.textContent = t(e.message);
               if (!store.pending()) recovery.replaceChildren();
-              status.textContent = e.message;
+              status.textContent = t(e.message);
             }
           });
-          button(recovery, "重新核对", recover);
-          button(recovery, "放弃未提交操作", async () => {
+          button(recovery, t("重新核对"), recover);
+          button(recovery, t("放弃未提交操作"), async () => {
             const result = await call("cancelAdoption", {
               ticket: entry.pending.operationId,
             });
@@ -246,40 +249,46 @@ export function assistant({ owner, api, signal, refresh, go }) {
           });
         }
       } catch {
-        line.textContent = "暂时无法确认此前写入，请恢复连接后核对。";
-        button(recovery, "重新核对", recover);
+        line.textContent = t("暂时无法确认此前写入，请恢复连接后核对。");
+        button(recovery, t("重新核对"), recover);
       }
       return true;
     }
     async function provenance() {
-      view(asset.kind === "note" ? "笔记 · AI 来源" : "知识关系 · AI 来源");
+      view(
+        asset.kind === "note" ? t("笔记 · AI 来源") : t("知识关系 · AI 来源"),
+      );
       const g = generation;
       const records = await call("provenance", asset);
       if (!active() || generation !== g) return;
-      if (!records.length) el(main, "p", "暂无 AI 采纳记录");
+      if (!records.length) el(main, "p", t("暂无 AI 采纳记录"));
       for (const record of records) {
         const block = expand(
           main,
-          "采纳于 " + new Date(record.adoptedAt).toLocaleString(),
+          t("采纳于 ") + new Date(record.adoptedAt).toLocaleString(),
           true,
         );
         el(
           block,
           "small",
-          modes[record.mode][0] +
+          t(modes[record.mode][0]) +
             " · " +
             record.model.model +
             " · " +
             record.model.baseUrl,
         );
-        el(block, "small", "生成于 " + new Date(record.time).toLocaleString());
-        el(block, "strong", "实际采纳内容");
+        el(
+          block,
+          "small",
+          t("生成于 ") + new Date(record.time).toLocaleString(),
+        );
+        el(block, "strong", t("实际采纳内容"));
         el(block, "article", record.content);
         for (const [i, source] of record.sources.entries()) {
           const state = {
-            current: "当前有效",
-            changed: "来源已变化 · 历史版本",
-            unavailable: "来源不可用",
+            current: t("当前有效"),
+            changed: t("来源已变化 · 历史版本"),
+            unavailable: t("来源不可用"),
           }[source.status];
           const row = expand(
             block,
@@ -295,14 +304,14 @@ export function assistant({ owner, api, signal, refresh, go }) {
               state,
             true,
           );
-          if (source.parseId) el(row, "small", "解析版本 " + source.parseId);
-          el(row, "small", "材料版本 " + source.version);
+          if (source.parseId) el(row, "small", t("解析版本 ") + source.parseId);
+          el(row, "small", t("材料版本 ") + source.version);
           if (source.quoteSnapshot) el(row, "blockquote", source.quoteSnapshot);
           const quotes = record.citations.filter((c) => c.source === i + 1);
           el(
             row,
             "small",
-            quotes.length ? "生成时已核验的引用" : "无已核验引用",
+            quotes.length ? t("生成时已核验的引用") : t("无已核验引用"),
           );
           for (const c of quotes) el(row, "blockquote", c.quote);
         }
@@ -326,17 +335,22 @@ export function assistant({ owner, api, signal, refresh, go }) {
     }
     const names = (n) => n.title || n.sample || n.id;
     function compose(seed = {}) {
-      view(previous ? "继续追问" : "从材料开始");
-      const mode = input(main, "分析目的", seed.mode ?? "understand", choices);
-      const framework = input(main, "反思框架", "", []);
+      view(previous ? t("继续追问") : t("从材料开始"));
+      const mode = input(
+        main,
+        t("分析目的"),
+        seed.mode ?? "understand",
+        choices,
+      );
+      const framework = input(main, t("反思框架"), "", []);
       const instructions = input(
         main,
-        "本次指令 · 不修改框架",
+        t("本次指令 · 不修改框架"),
         seed.instructions ?? modes[mode.value][1],
         "long",
       );
       function sync() {
-        framework.replaceChildren(new Option("系统预设", ""));
+        framework.replaceChildren(new Option(t("系统预设"), ""));
         for (const item of cat.frameworks.filter(
           (f) => !f.archived && f.mode === mode.value,
         ))
@@ -358,23 +372,23 @@ export function assistant({ owner, api, signal, refresh, go }) {
       };
       const hint = el(main, "small");
       if (seed.frameworkId) framework.value = seed.frameworkId;
-      const question = input(main, "问题", seed.question ?? "", "long");
+      const question = input(main, t("问题"), seed.question ?? "", "long");
       if (previous) {
-        const d = expand(main, "随附上一次问题与回答，可移除");
+        const d = expand(main, t("随附上一次问题与回答，可移除"));
         el(d, "pre", previous.question + "\n" + previous.answer);
-        button(d, "移除上次问答", () => {
+        button(d, t("移除上次问答"), () => {
           previous = null;
           d.remove();
         });
       }
-      el(main, "h3", "已选材料");
+      el(main, "h3", t("已选材料"));
       const selected = el(main, "div");
       function draw() {
         selected.replaceChildren();
-        if (!chosen.size) el(selected, "small", "尚未选择材料");
+        if (!chosen.size) el(selected, "small", t("尚未选择材料"));
         for (const [k, r] of chosen) {
           const line = el(selected, "div", label(r));
-          button(line, "移除", () => {
+          button(line, t("移除"), () => {
             chosen.delete(k);
             draw();
           });
@@ -383,14 +397,14 @@ export function assistant({ owner, api, signal, refresh, go }) {
       draw();
       const picks = expand(
         main,
-        "添加原文、译文、笔记、批注或关系",
+        t("添加原文、译文、笔记、批注或关系"),
         !chosen.size,
       );
       function pick(kind, items) {
         if (!items.length) return;
         const box = el(picks, "div");
         const select = input(box, labels[kind], items[0][0], items);
-        button(box, "添加" + labels[kind], () => {
+        button(box, t("添加") + labels[kind], () => {
           const id = select.value;
           choose({ kind, id, label: select.selectedOptions[0].text });
           draw();
@@ -418,20 +432,20 @@ export function assistant({ owner, api, signal, refresh, go }) {
             r.explanation,
         ]),
       );
-      const search = expand(main, "授权站内检索个人笔记库");
+      const search = expand(main, t("授权站内检索个人笔记库"));
       el(
         search,
         "small",
-        "检索不调用模型。仅添加所选候选，发送前还可核对正文和摘录。",
+        t("检索不调用模型。仅添加所选候选，发送前还可核对正文和摘录。"),
       );
-      const q = input(search, "关键词"),
-        tag = input(search, "标签", "", [
-          ["", "全部"],
+      const q = input(search, t("关键词")),
+        tag = input(search, t("标签"), "", [
+          ["", t("全部")],
           ...cat.tags.map((t) => [t.id, t.name]),
         ]),
-        doc = input(search, "来源", "", [["", "全部"], ...docs]);
+        doc = input(search, t("来源"), "", [["", t("全部")], ...docs]);
       const hits = el(search, "div");
-      button(search, "检索候选", async () => {
+      button(search, t("检索候选"), async () => {
         const ids = q.value.trim()
           ? new Set(await call("search", { query: q.value }))
           : null;
@@ -449,11 +463,11 @@ export function assistant({ owner, api, signal, refresh, go }) {
             draw();
           });
         }
-        if (!hits.childElementCount) hits.textContent = "未找到候选";
+        if (!hits.childElementCount) hits.textContent = t("未找到候选");
       });
       button(
         main,
-        "预览外发内容",
+        t("预览外发内容"),
         () =>
           prepare({
             mode: mode.value,
@@ -468,10 +482,10 @@ export function assistant({ owner, api, signal, refresh, go }) {
           }),
         true,
       );
-      button(main, "配置模型", () =>
+      button(main, t("配置模型"), () =>
         document.querySelector("#settings").click(),
       );
-      button(main, "验证连接", () => prepare({ mode: "test" }));
+      button(main, t("验证连接"), () => prepare({ mode: "test" }));
     }
     async function prepare(payload) {
       const g = generation;
@@ -482,7 +496,7 @@ export function assistant({ owner, api, signal, refresh, go }) {
         return;
       }
       tasks.add(preview.taskId);
-      view("待确认 · " + (modes[payload.mode]?.[0] ?? "连接测试"));
+      view(t("待确认 · ") + (t(modes[payload.mode]?.[0]) ?? t("连接测试")));
       el(
         main,
         "strong",
@@ -494,8 +508,9 @@ export function assistant({ owner, api, signal, refresh, go }) {
       el(
         main,
         "p",
-        "确认后才发送。服务商可能保留请求并计费。临时结果默认不入历史，关闭后丢弃。有效至 " +
-          new Date(preview.expires).toLocaleString(),
+        t(
+          "确认后才发送。服务商可能保留请求并计费。临时结果默认不入历史，关闭后丢弃。有效至 ",
+        ) + new Date(preview.expires).toLocaleString(),
       );
       if (payload.mode === "test") el(main, "article", "Reply OK");
       else {
@@ -509,7 +524,10 @@ export function assistant({ owner, api, signal, refresh, go }) {
           el(
             main,
             "article",
-            "上轮问答\n" + data.previous.question + "\n" + data.previous.answer,
+            t("上轮问答\n") +
+              data.previous.question +
+              "\n" +
+              data.previous.answer,
           );
         for (const [i, s] of preview.sources.entries()) {
           const d = expand(
@@ -520,28 +538,28 @@ export function assistant({ owner, api, signal, refresh, go }) {
           el(d, "article", data.materials[i].text);
         }
       }
-      const raw = expand(main, "核对完整请求消息");
+      const raw = expand(main, t("核对完整请求消息"));
       for (const m of preview.messages)
         el(raw, "pre", m.role + "\n" + m.content);
-      button(main, "返回调整", () => {
+      button(main, t("返回调整"), () => {
         call("discard", { taskId: preview.taskId }).catch(() => {});
         compose(payload.mode === "test" ? {} : payload);
       });
-      button(main, "确认发送", () => run(preview, payload), true);
+      button(main, t("确认发送"), () => run(preview, payload), true);
     }
     async function run({ taskId }, payload) {
-      view("请求中");
+      view(t("请求中"));
       running = taskId;
       const g = generation;
-      const stop = button(main, "停止接收", async () => {
-        status.textContent = "取消请求中 · 上游仍可能执行或计费";
+      const stop = button(main, t("停止接收"), async () => {
+        status.textContent = t("取消请求中 · 上游仍可能执行或计费");
         await call("cancel", { taskId });
       });
       const timer = setInterval(async () => {
         try {
           const r = await call("status", { taskId });
           if (active() && running === taskId && r.status === "generating")
-            main.querySelector("h2").textContent = "生成中";
+            main.querySelector("h2").textContent = t("生成中");
         } catch {}
       }, 2000);
       try {
@@ -549,14 +567,14 @@ export function assistant({ owner, api, signal, refresh, go }) {
         if (!active() || g !== generation) return;
         if (payload.mode === "test") {
           compose();
-          status.textContent = "连接成功";
+          status.textContent = t("连接成功");
           return;
         }
         dirty = true;
         result(r, { taskId });
       } catch (e) {
         if (!active() || g !== generation) return;
-        view("请求未完成");
+        view(t("请求未完成"));
         let state;
         try {
           state = (await call("status", { taskId })).status;
@@ -566,17 +584,17 @@ export function assistant({ owner, api, signal, refresh, go }) {
           main,
           "p",
           state === "cancelled"
-            ? "已取消本地接收，上游仍可能执行或计费。"
-            : e.message + " · 上游可能已计费",
+            ? t("已取消本地接收，上游仍可能执行或计费。")
+            : t(e.message) + t(" · 上游可能已计费"),
         );
         if (["complete", "partial"].includes(state))
-          button(main, "取回结果（不重发）", async () => {
+          button(main, t("取回结果（不重发）"), async () => {
             const r = await call("detail", { taskId });
             dirty = true;
             result(r, { taskId });
           });
-        button(main, "重新核对后重试", () => prepare(payload));
-        button(main, "调整材料", () =>
+        button(main, t("重新核对后重试"), () => prepare(payload));
+        button(main, t("调整材料"), () =>
           compose(payload.mode === "test" ? {} : payload),
         );
       } finally {
@@ -588,7 +606,11 @@ export function assistant({ owner, api, signal, refresh, go }) {
     function result(r, ref) {
       if (!active()) return;
       historyId = ref.analysisId;
-      view((r.partial ? "部分完成" : "AI 解读") + " · " + modes[r.mode][0]);
+      view(
+        (r.partial ? t("部分完成") : t("AI 解读")) +
+          " · " +
+          t(modes[r.mode][0]),
+      );
       el(
         main,
         "small",
@@ -599,7 +621,7 @@ export function assistant({ owner, api, signal, refresh, go }) {
           new Date(r.time).toLocaleString(),
       );
       el(main, "p", r.question);
-      const meta = expand(main, "实际指令与框架");
+      const meta = expand(main, t("实际指令与框架"));
       el(
         meta,
         "pre",
@@ -607,9 +629,14 @@ export function assistant({ owner, api, signal, refresh, go }) {
           ? r.framework.name + " · v" + r.framework.revision + "\n"
           : "") + r.instructions,
       );
-      el(main, "small", "模型解释与推测，仅以下单独核验的摘录可视为材料原句。");
+      el(
+        main,
+        "small",
+        t("模型解释与推测，仅以下单独核验的摘录可视为材料原句。"),
+      );
       el(main, "article", r.answer);
-      if (r.partial) el(main, "p", "模型未返回完整回答，仅展示已收到的部分。");
+      if (r.partial)
+        el(main, "p", t("模型未返回完整回答，仅展示已收到的部分。"));
       for (const [i, s] of r.sources.entries()) {
         const d = expand(
           main,
@@ -620,40 +647,44 @@ export function assistant({ owner, api, signal, refresh, go }) {
             " · v" +
             s.revision +
             " · " +
-            { current: "当前", changed: "历史版本", unavailable: "来源不可用" }[
-              s.status
-            ],
+            {
+              current: t("当前"),
+              changed: t("历史版本"),
+              unavailable: t("来源不可用"),
+            }[s.status],
           true,
         );
-        if (s.parseId) el(d, "small", "解析版本 " + s.parseId);
+        if (s.parseId) el(d, "small", t("解析版本 ") + s.parseId);
         for (const c of r.citations.filter((c) => c.source === i + 1)) {
           el(d, "blockquote", c.quote);
           if (c.ranges && s.status === "current")
-            button(d, "定位引文", async () => {
+            button(d, t("定位引文"), async () => {
               const latest = await call("detail", ref);
               if (latest.sources[i].status !== "current")
-                throw Error("来源已变化");
+                throw Error(t("来源已变化"));
               if (leave()) await go({ ...s, ranges: c.ranges });
             });
         }
         if (s.status === "current" && (s.documentId || s.kind === "note"))
-          button(d, "查看来源", async () => {
+          button(d, t("查看来源"), async () => {
             const latest = await call("detail", ref);
             if (latest.sources[i].status !== "current")
-              throw Error("来源已变化");
+              throw Error(t("来源已变化"));
             if (leave()) await go(s);
           });
       }
-      button(main, "复制回答", () => navigator.clipboard.writeText(r.answer));
+      button(main, t("复制回答"), () =>
+        navigator.clipboard.writeText(r.answer),
+      );
       if (!historyId)
-        button(main, "保存分析", async (b) => {
+        button(main, t("保存分析"), async (b) => {
           const saved = await call("save", { ...ref, confirm: true });
           dirty = false;
-          b.textContent = "已保存";
+          b.textContent = t("已保存");
           b.onclick = null;
-          status.textContent = "已保存至分析历史";
+          status.textContent = t("已保存至分析历史");
         });
-      button(main, historyId ? "基于历史新建" : "继续追问", () => {
+      button(main, historyId ? t("基于历史新建") : t("继续追问"), () => {
         chosen.clear();
         for (const s of r.sources.filter((s) => s.status === "current"))
           choose(s);
@@ -667,8 +698,8 @@ export function assistant({ owner, api, signal, refresh, go }) {
         });
       });
       if (historyId)
-        button(main, "删除分析", async () => {
-          if (!confirm("删除分析？已采纳的笔记与关系会保留。")) return;
+        button(main, t("删除分析"), async () => {
+          if (!confirm(t("删除分析？已采纳的笔记与关系会保留。"))) return;
           await call("delete", {
             confirm: true,
             id: historyId,
@@ -678,29 +709,29 @@ export function assistant({ owner, api, signal, refresh, go }) {
           await history();
         });
       else
-        button(main, "丢弃", () => {
+        button(main, t("丢弃"), () => {
           if (reset()) compose();
         });
-      const adoption = expand(main, "采纳为笔记 · 可编辑或仅保留部分");
-      const dest = input(adoption, "写入目标", "", [
-        ["", "新建笔记"],
-        ...cat.notes.map((n) => [n.id, "追加 · " + names(n)]),
+      const adoption = expand(main, t("采纳为笔记 · 可编辑或仅保留部分"));
+      const dest = input(adoption, t("写入目标"), "", [
+        ["", t("新建笔记")],
+        ...cat.notes.map((n) => [n.id, t("追加 · ") + names(n)]),
       ]);
       const title = input(
         adoption,
-        "新笔记标题",
-        r.question.slice(0, 80) || modes[r.mode][0],
+        t("新笔记标题"),
+        r.question.slice(0, 80) || t(modes[r.mode][0]),
       );
-      const body = input(adoption, "采纳内容", r.answer, "long");
+      const body = input(adoption, t("采纳内容"), r.answer, "long");
       const attach = el(
-        el(adoption, "label", "同时添加已核验的选区及批注引用"),
+        el(adoption, "label", t("同时添加已核验的选区及批注引用")),
         "input",
       );
       attach.type = "checkbox";
       attach.parentElement.hidden =
         !r.sources.some((s) => s.ranges) ||
         r.sources.some((s) => s.ranges && s.status !== "current");
-      button(adoption, "预览笔记", () =>
+      button(adoption, t("预览笔记"), () =>
         previewWrite({
           kind: "note",
           attach: attach.checked,
@@ -712,15 +743,15 @@ export function assistant({ owner, api, signal, refresh, go }) {
       function edge(e) {
         const d = expand(
           main,
-          e ? "关联建议 · 查看或修改" : "手动选择关联",
+          e ? t("关联建议 · 查看或修改") : t("手动选择关联"),
           !!e,
         );
         const notes = cat.notes.map((n) => [n.id, names(n)]);
-        const from = input(d, "起点", e?.from ?? notes[0]?.[0], notes),
-          to = input(d, "终点", e?.to ?? notes[1]?.[0], notes);
+        const from = input(d, t("起点"), e?.from ?? notes[0]?.[0], notes),
+          to = input(d, t("终点"), e?.to ?? notes[1]?.[0], notes);
         const type = input(
           d,
-          "关系",
+          t("关系"),
           e?.type ?? "similar",
           cat.relationTypes
             .filter((t) => !t.archived)
@@ -729,8 +760,8 @@ export function assistant({ owner, api, signal, refresh, go }) {
               t.name + (t.direction === "both" ? " ↔" : " →"),
             ]),
         );
-        const reason = input(d, "依据与说明", e?.reason ?? "", "long");
-        button(d, "预览关系", () =>
+        const reason = input(d, t("依据与说明"), e?.reason ?? "", "long");
+        button(d, t("预览关系"), () =>
           previewWrite({
             kind: "relation",
             fromNoteId: from.value,
@@ -739,7 +770,7 @@ export function assistant({ owner, api, signal, refresh, go }) {
             content: reason.value,
           }),
         );
-        if (e) button(d, "拒绝建议", () => d.remove());
+        if (e) button(d, t("拒绝建议"), () => d.remove());
       }
       if (cat.notes.length >= 2) {
         for (const e of r.suggestions) edge(e);
@@ -749,7 +780,7 @@ export function assistant({ owner, api, signal, refresh, go }) {
         try {
           if (await recover()) return;
         } catch {
-          throw Error("本机存储不可用，无法安全采纳。");
+          throw Error(t("本机存储不可用，无法安全采纳。"));
         }
         const data = await call("preview", { ...ref, target });
         if (!active()) return;
@@ -757,10 +788,10 @@ export function assistant({ owner, api, signal, refresh, go }) {
         confirmBox.className = "ai-sheet";
         showTarget(confirmBox, data);
         const msg = el(confirmBox, "p");
-        button(confirmBox, "取消", () => confirmBox.close());
+        button(confirmBox, t("取消"), () => confirmBox.close());
         button(
           confirmBox,
-          "确认写入",
+          t("确认写入"),
           async () => {
             const store = journal();
             try {
@@ -773,7 +804,7 @@ export function assistant({ owner, api, signal, refresh, go }) {
               confirmBox.close();
               await acknowledged(entry);
             } catch (e) {
-              msg.textContent = e.message;
+              msg.textContent = t(e.message);
               if (active() && store.pending()) {
                 confirmBox.close();
                 await recover();
@@ -787,24 +818,24 @@ export function assistant({ owner, api, signal, refresh, go }) {
       }
     }
     async function history() {
-      view("Reflect / 分析历史");
-      const q = input(main, "搜索问题或结果"),
-        kind = input(main, "任务类型", "", [["", "全部"], ...choices]),
-        sort = input(main, "顺序", "new", [
-          ["new", "最新优先"],
-          ["old", "最早优先"],
+      view(t("Reflect / 分析历史"));
+      const q = input(main, t("搜索问题或结果")),
+        kind = input(main, t("任务类型"), "", [["", t("全部")], ...choices]),
+        sort = input(main, t("顺序"), "new", [
+          ["new", t("最新优先")],
+          ["old", t("最早优先")],
         ]);
       const related = note?.id || documentId;
       const scope = input(
         main,
-        "范围",
+        t("范围"),
         "",
         related
           ? [
-              ["", "全部"],
-              [related, "当前材料"],
+              ["", t("全部")],
+              [related, t("当前材料")],
             ]
-          : [["", "全部"]],
+          : [["", t("全部")]],
       );
       const list = el(main, "div");
       async function draw() {
@@ -819,7 +850,7 @@ export function assistant({ owner, api, signal, refresh, go }) {
             continue;
           button(
             list,
-            modes[r.mode][0] +
+            t(modes[r.mode][0]) +
               " · " +
               r.created.slice(0, 10) +
               " · " +
@@ -830,36 +861,40 @@ export function assistant({ owner, api, signal, refresh, go }) {
             },
           );
         }
-        if (!list.childElementCount) list.textContent = "暂无分析";
+        if (!list.childElementCount) list.textContent = t("暂无分析");
       }
-      button(main, "查询", draw);
+      button(main, t("查询"), draw);
       await draw();
     }
     function frames() {
-      view("个人反思框架");
-      button(main, "新建框架", () => edit({}));
+      view(t("个人反思框架"));
+      button(main, t("新建框架"), () => edit({}));
       for (const [mode, name] of choices.slice(0, 5))
-        button(main, "复制 · " + name, () =>
+        button(main, t("复制 · ") + name, () =>
           edit({ name, mode, instructions: modes[mode][1] }),
         );
       for (const f of cat.frameworks) {
         const row = el(
           main,
           "div",
-          f.name + " · v" + f.revision + (f.archived ? " · 已归档" : ""),
+          f.name + " · v" + f.revision + (f.archived ? t(" · 已归档") : ""),
         );
-        button(row, "编辑", () => edit(f));
-        button(row, "复制", () =>
+        button(row, t("编辑"), () => edit(f));
+        button(row, t("复制"), () =>
           edit({ ...f, id: undefined, revision: 0, archived: false }),
         );
         for (const action of ["archive", "delete"])
           button(
             row,
-            action === "delete" ? "删除" : f.archived ? "恢复" : "归档",
+            action === "delete"
+              ? t("删除")
+              : f.archived
+                ? t("恢复")
+                : t("归档"),
             async () => {
               if (
                 action === "delete" &&
-                !confirm("删除框架？历史分析不受影响。")
+                !confirm(t("删除框架？历史分析不受影响。"))
               )
                 return;
               await save({ ...f, action, archived: !f.archived });
@@ -872,18 +907,18 @@ export function assistant({ owner, api, signal, refresh, go }) {
         frames();
       }
       function edit(f) {
-        view("编辑框架");
+        view(t("编辑框架"));
         const fields = {
-          mode: input(main, "模式", f.mode ?? "reflect", choices),
+          mode: input(main, t("模式"), f.mode ?? "reflect", choices),
         };
         for (const [k, label] of Object.entries({
-          name: "名称",
-          description: "描述",
-          goal: "分析目标",
-          instructions: "指令",
-          steps: "步骤",
-          outputStructure: "输出结构",
-          contextSuggestion: "材料建议（不会自动授权）",
+          name: t("名称"),
+          description: t("描述"),
+          goal: t("分析目标"),
+          instructions: t("指令"),
+          steps: t("步骤"),
+          outputStructure: t("输出结构"),
+          contextSuggestion: t("材料建议（不会自动授权）"),
         }))
           fields[k] = input(
             main,
@@ -893,7 +928,7 @@ export function assistant({ owner, api, signal, refresh, go }) {
           );
         button(
           main,
-          "保存框架",
+          t("保存框架"),
           () =>
             save({
               revision: f.revision ?? 0,
@@ -914,7 +949,7 @@ export function assistant({ owner, api, signal, refresh, go }) {
       try {
         await recover();
       } catch {
-        el(recovery, "p", "本机存储不可用，无法安全采纳。");
+        el(recovery, "p", t("本机存储不可用，无法安全采纳。"));
       }
       if (!active()) return;
       if (note) choose({ kind: "note", id: note.id });
@@ -924,7 +959,7 @@ export function assistant({ owner, api, signal, refresh, go }) {
       else if (page === "frames") frames();
       else compose();
     } catch (e) {
-      status.textContent = e.message;
+      status.textContent = t(e.message);
     }
   };
 }

@@ -971,3 +971,28 @@
   border: 1px solid #916779;
   padding: 0.2em;
 }
+
+@media (max-width: 760px), (pointer: coarse) {
+  .rrc dialog:is(.ai-sheet, .share) {
+    top: var(--offset, 0px);
+    bottom: auto;
+    margin-block: max(8px, env(safe-area-inset-top)) 0;
+    max-height: calc(
+      var(--vv, 100dvh) - max(8px, env(safe-area-inset-top)) -
+        max(8px, env(safe-area-inset-bottom))
+    );
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scroll-padding-block: 5rem 2rem;
+  }
+  .rrc dialog :is(input, select, textarea) {
+    font-size: max(16px, 1em);
+    min-width: 0;
+    max-width: 100%;
+  }
+  .rrc .share label {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}

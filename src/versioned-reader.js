@@ -1,3 +1,4 @@
+import { t } from "./experience/locale.js";
 import {
   flatText,
   lineAt,
@@ -54,7 +55,7 @@ export function selectedAnchor(parse, selection, pane) {
   const ranges = selection.map(({ id, start, end }) => {
     const s = parse.segments.find((x) => x.id === id);
     if (!s?.reliable || flatText(pane, id).text !== s.text)
-      throw Error("当前排版只能定位到页或段落，无法确认选区。");
+      throw Error(t("当前排版只能定位到页或段落，无法确认选区。"));
     return { segmentKey: id, start, end, exact: s.text.slice(start, end) };
   });
   if (!ranges.length) throw Error("请先选择原文");
@@ -122,7 +123,7 @@ export function readingSession({
       left
         .querySelector('[data-page="' + target.pageHint + '"]')
         ?.scrollIntoView({ block: "start" });
-      status("仅恢复到原页，无法验证文字位置。");
+      status(t("仅恢复到原页，无法验证文字位置。"));
       return;
     }
     if (
@@ -138,7 +139,7 @@ export function readingSession({
     ) {
       status(
         target.resolutionState === "ambiguous"
-          ? "原文有多处匹配，请重新确认。"
+          ? t("原文有多处匹配，请重新确认。")
           : "原文位置失配，未自动跳转。",
       );
       return;
@@ -169,7 +170,7 @@ export function readingSession({
           const latest = await api(path, { signal });
           signal.throwIfAborted();
           if (!Number.isSafeInteger(latest?.revision))
-            throw Error("请重新打开文档确认位置");
+            throw Error(t("请重新打开文档确认位置"));
           revision = latest.revision;
         }
         const result = await api(path, {
@@ -193,13 +194,13 @@ export function readingSession({
           scrollIntent = false;
           revision = null;
         }
-        status("阅读位置未同步：" + e.message);
+        status(t("阅读位置未同步：") + t(e.message));
       });
     return queue;
   }
   function paragraph(id) {
     if (parse.parserName !== "marked" || !segments.has(id)) return;
-    status("只能保存到段落，无法验证文字位置。");
+    status(t("只能保存到段落，无法验证文字位置。"));
     return save({ parseId: parse.id, segmentHint: id });
   }
   function follow() {
@@ -408,7 +409,7 @@ export async function mountReader({
       try {
         await action();
       } catch (e) {
-        if (!signal.aborted) status(e.message);
+        if (!signal.aborted) status(t(e.message));
       } finally {
         b.disabled = false;
       }
@@ -439,7 +440,7 @@ export async function mountReader({
   button("翻译选区", () => translateSelection(getSelection().ranges));
   if (reparse)
     button("重新解析", async () => {
-      if (confirm("创建新解析版本？原有译文将保留在旧版本中。"))
+      if (confirm(t("创建新解析版本？原有译文将保留在旧版本中。")))
         await reparse();
     });
   const headings = parse.segments.filter((s) => s.heading);
@@ -474,7 +475,7 @@ export async function mountReader({
           "以当前选区修复",
           async () => {
             const value = getSelection();
-            if (confirm("仅修复这个定位？原文摘录将保留。")) {
+            if (confirm(t("仅修复这个定位？原文摘录将保留。"))) {
               await api(path + "/" + id, {
                 method: "PATCH",
                 body: {

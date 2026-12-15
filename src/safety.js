@@ -1,3 +1,4 @@
+import { t } from "./experience/locale.js";
 import { appearance, themeEditor } from "./experience/themes.js";
 import { accountDefaults, deviceLayout } from "./preferences.js";
 import { styles } from "./mark-styles.js";
@@ -34,21 +35,21 @@ function download(blob, name) {
 function effects(row) {
   return row.kind === "note"
     ? row.references +
-        " 条引用、" +
+        t(" 条引用、") +
         row.tags.length +
-        " 个标签关联、" +
+        t(" 个标签关联、") +
         row.relations.length +
-        " 条知识关系，独立批注保留"
+        t(" 条知识关系，独立批注保留")
     : row.annotations +
-        " 条批注、" +
+        t(" 条批注、") +
         row.translations +
-        " 条译文、" +
+        t(" 条译文、") +
         row.anchors +
-        " 个定位、" +
+        t(" 个定位、") +
         row.positions +
-        " 条进度。保留 " +
+        t(" 条进度。保留 ") +
         row.references +
-        " 条独立摘录";
+        t(" 条独立摘录");
 }
 export function safetyPanel({
   owner,
@@ -90,7 +91,7 @@ export function safetyPanel({
       try {
         await fn();
       } catch (e) {
-        feedback(e.message);
+        feedback(t(e.message));
       } finally {
         b.disabled = false;
       }
@@ -131,7 +132,7 @@ export function safetyPanel({
     try {
       device.save(layout);
     } catch {
-      feedback("本机布局未保存");
+      feedback(t("本机布局未保存"));
     }
   }
   try {
@@ -139,7 +140,7 @@ export function safetyPanel({
     layout = device.read();
     applyDevice();
   } catch {
-    feedback("无法加载本机布局");
+    feedback(t("无法加载本机布局"));
   }
   for (const selector of ["#show-notes", "#show-translation"])
     $(selector).addEventListener("change", panels, { signal });
@@ -190,7 +191,7 @@ export function safetyPanel({
     account = remote;
     applyAccount();
   }
-  const ready = sync().catch(() => feedback("账号偏好未同步，请稍后重试"));
+  const ready = sync().catch(() => feedback(t("账号偏好未同步，请稍后重试")));
   async function save(patch, revision = account?.revision) {
     if (!account || revision !== account.revision)
       throw Error("偏好已变化，请重新读取");
@@ -224,7 +225,7 @@ export function safetyPanel({
   async function settings(token) {
     await sync();
     if (token !== sequence) return;
-    button(view, "个人反思框架", () =>
+    button(view, t("个人反思框架"), () =>
       document.dispatchEvent(new Event("rrc-frameworks")),
     );
     const { values: v, revision } = account;
@@ -365,15 +366,17 @@ export function safetyPanel({
       button(view, "恢复所选", () =>
         selected.size
           ? mutate([...selected], "restore")
-          : feedback("请先选择记录"),
+          : feedback(t("请先选择记录")),
       );
       function purge(batch) {
-        if (!batch.length) return feedback("请先选择记录");
+        if (!batch.length) return feedback(t("请先选择记录"));
         if (
           confirm(
-            "永久删除以下 " +
+            t("永久删除以下 ") +
               batch.length +
-              " 项？不可撤销。旧备份可能暂存副本，恢复时将重放永久删除记录。\n" +
+              t(
+                " 项？不可撤销。旧备份可能暂存副本，恢复时将重放永久删除记录。\n",
+              ) +
               batch.map((r) => r.name + " · " + effects(r)).join("\n"),
           )
         )
@@ -410,9 +413,9 @@ export function safetyPanel({
                 : "←") +
             edge.name +
             " · " +
-            (edge.title || edge.sample || "未命名"),
+            (edge.title || edge.sample || t("未命名")),
           async () => {
-            if (!confirm("仅解除这条关系？两端笔记均保留。")) return;
+            if (!confirm(t("仅解除这条关系？两端笔记均保留。"))) return;
             await api("/v2/study", {
               method: "POST",
               body: {
@@ -436,14 +439,14 @@ export function safetyPanel({
       button(card, "永久删除", async () => {
         const current = await api("/v2/impact/" + item.kind + "/" + item.id);
         if (current.revision !== item.revision)
-          throw Error("记录已变化，请刷新");
+          throw Error(t("记录已变化，请刷新"));
         if (
           confirm(
-            "永久删除「" +
+            t("永久删除「") +
               current.name +
-              "」？此操作不可撤销。\n" +
+              t("」？此操作不可撤销。\n") +
               effects(current) +
-              "\n旧备份可能保留副本，恢复时将重放永久删除记录。",
+              t("\n旧备份可能保留副本，恢复时将重放永久删除记录。"),
           )
         )
           await mutate(current, "purge", {
@@ -476,7 +479,7 @@ export function safetyPanel({
             new TextEncoder().encode(JSON.stringify(archive.data)),
           )) !== archive.manifest.sha256
         )
-          throw Error("导出校验失败");
+          throw Error(t("导出校验失败"));
         signal.throwIfAborted();
         download(
           new Blob(
@@ -519,7 +522,7 @@ export function safetyPanel({
       try {
         device.save(layout);
       } catch {
-        feedback("本机布局未保存");
+        feedback(t("本机布局未保存"));
       }
     },
     get target() {
@@ -536,20 +539,20 @@ export function safetyPanel({
       button(parent, "下载原件", async () => {
         const blob = await api("/v2/documents/" + d.id + "/file", {}, true);
         if ((await hash(await blob.arrayBuffer())) !== d.sha256)
-          throw Error("原件校验失败");
+          throw Error(t("原件校验失败"));
         signal.throwIfAborted();
         download(blob, d.name);
       });
       button(parent, "移入回收站", async () => {
         const item = await api("/v2/impact/document/" + d.id);
-        if (item.revision !== d.revision) throw Error("文档已变化，请刷新");
+        if (item.revision !== d.revision) throw Error(t("文档已变化，请刷新"));
         if (
           confirm(
-            "将「" +
+            t("将「") +
               item.name +
-              "」移入回收站？\n" +
+              t("」移入回收站？\n") +
               effects(item) +
-              "\n回收期间原件仍占用配额。",
+              t("\n回收期间原件仍占用配额。"),
           )
         )
           await mutate(item, "trash");

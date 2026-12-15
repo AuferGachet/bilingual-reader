@@ -149,3 +149,9 @@
   display: inline;
   margin-inline: 10px;
 }
+
+@media (max-height: 520px) {
+  .rrc .ai-sheet header {
+    position: static;
+  }
+}

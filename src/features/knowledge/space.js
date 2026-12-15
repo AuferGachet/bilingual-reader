@@ -8,7 +8,7 @@ import {
 import { share } from "../../experience/share.js";
 import { t } from "../../experience/locale.js";
 import "./space.css";
-import { searchNotes, project, reviewSequence, prune } from "./query.js";
+import { searchNotes, project, reconcileRound, prune } from "./query.js";
 import { drawMap } from "./map.js";
 
 export function knowledgeSpace({
@@ -39,7 +39,7 @@ export function knowledgeSpace({
   document.querySelector("#library-open").after(trigger);
   const dialog = el("dialog", document.body);
   dialog.className = "knowledge study-panel";
-  dialog.setAttribute("aria-label", "个人知识空间");
+  dialog.setAttribute("aria-label", t("个人知识空间"));
   const nav = el("nav", dialog),
     desk = el("div", dialog),
     body = el("div", dialog);
@@ -85,7 +85,7 @@ export function knowledgeSpace({
         .catch((e) => {
           if (!signal.aborted) {
             loading = null;
-            notice.textContent = e.message;
+            notice.textContent = t(e.message);
             body.textContent = t("读取失败，请刷新重试");
           }
         });
@@ -106,6 +106,7 @@ export function knowledgeSpace({
     full = null;
     endPick();
     clearTimeout(queryTimer);
+    queryKey = undefined;
     toolbar.after(notice, editor);
     body.replaceChildren();
   }
@@ -181,7 +182,7 @@ export function knowledgeSpace({
       mode = "library";
       detail = null;
       show().catch((e) => {
-        if (!signal.aborted) notice.textContent = e.message;
+        if (!signal.aborted) notice.textContent = t(e.message);
       });
     }
     if (signal.aborted) return;
@@ -366,7 +367,7 @@ export function knowledgeSpace({
   function editEdge(n, e) {
     const next = (read().index ?? read().notes).find((v) => v.id !== n.id);
     if (!next) {
-      notice.textContent = "请先创建另一条笔记";
+      notice.textContent = t("请先创建另一条笔记");
       return;
     }
     open(
@@ -383,7 +384,7 @@ export function knowledgeSpace({
     el("strong", r, edgeText(e));
     if (e.explanation) el("p", r, e.explanation);
     button(r, "编辑关系", () => editEdge(notes.get(e.fromNoteId), e));
-    button(r, "查看 AI 来源", () =>
+    button(r, t("查看 AI 来源"), () =>
       analyze({ page: "provenance", asset: { kind: "relation", id: e.id } }),
     );
     remove(r, "relation", e);
@@ -409,22 +410,22 @@ export function knowledgeSpace({
           ),
         );
       button(body, tag ? "新建标签" : "新建关系类型", () => edit());
-      for (const t of tag ? data.tags : data.relationTypes) {
+      for (const item of tag ? data.tags : data.relationTypes) {
         const r = row(body);
         el(
           "strong",
           r,
-          t.name +
+          item.name +
             (tag
               ? ""
-              : (t.direction === "both" ? " ↔ " : " → ") +
-                (t.en ?? "") +
-                (t.archived ? " · 已归档" : "")),
+              : (item.direction === "both" ? " ↔ " : " → ") +
+                (item.en ?? "") +
+                (item.archived ? t(" · 已归档") : "")),
         );
-        if (t.description) el("span", r, t.description);
-        if (!t.system) {
-          button(r, "编辑", () => edit(t));
-          remove(r, kind, t);
+        if (item.description) el("span", r, item.description);
+        if (!item.system) {
+          button(r, "编辑", () => edit(item));
+          remove(r, kind, item);
         }
       }
     }
@@ -476,7 +477,7 @@ export function knowledgeSpace({
     }
     select(
       bar,
-      "筛选关系",
+      t("筛选关系"),
       type,
       [["", "全部关系"], ...data.relationTypes.map((t) => [t.id, t.name])],
       (v) => (type = v),
@@ -613,11 +614,11 @@ export function knowledgeSpace({
       random,
       order,
     ]);
-    if (saved?.key === key) review = prune(saved, notes);
+    if (saved?.key === key) review = saved;
     saved = null;
     if (roundKey && roundKey !== key) review = null;
     roundKey = key;
-    review ??= reviewSequence(filtered, random ? Math.random : null);
+    review = reconcileRound(review, filtered, random ? Math.random : null);
     if (!rememberRound(owner, review, key))
       notice.textContent = t("本机存储不可用");
     const { ids } = review;
@@ -679,7 +680,7 @@ export function knowledgeSpace({
         if (n?.revision !== notes.get(id)?.revision) return refresh();
         createSheet(i, n);
       } catch (e) {
-        if (live()) notice.textContent = e.message;
+        if (live()) notice.textContent = t(e.message);
       } finally {
         pending.delete(i);
       }
@@ -759,7 +760,6 @@ export function knowledgeSpace({
             });
             if (!signal.aborted && queryKey === key && visible()) {
               queryIds = new Set(ids);
-              if (!detail && mode === "review" && !saved) review = null;
               const input = body.querySelector("input[type=search]"),
                 pos =
                   input === document.activeElement
@@ -773,7 +773,8 @@ export function knowledgeSpace({
               }
             }
           } catch (e) {
-            if (!signal.aborted) notice.textContent = e.message;
+            if (!signal.aborted && queryKey === key && visible())
+              notice.textContent = t(e.message);
           }
         }, 220);
     }
@@ -794,7 +795,7 @@ export function knowledgeSpace({
         })
         .catch((e) => {
           if (!signal.aborted)
-            body.textContent = "读取失败，请刷新重试 · " + e.message;
+            body.textContent = "读取失败，请刷新重试 · " + t(e.message);
         });
       return;
     }
@@ -877,7 +878,7 @@ export function knowledgeSpace({
       }[mode],
     );
     if (!pickNote && mode !== "manage") {
-      const entry = button(body.querySelector("h2"), "AI 解读", () =>
+      const entry = button(body.querySelector("h2"), t("AI 解读"), () =>
         analyze({ page: "library" }),
       );
       entry.className = "ai-phone-entry";

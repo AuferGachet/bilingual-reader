@@ -77,7 +77,7 @@ function block(segment, translation = false) {
     const tag = document.createElement("small");
     tag.textContent = `${String(segments.indexOf(segment) + 1).padStart(2, "0")} / 对应段落`;
     e.append(tag);
-    if (segment.partial) tag.textContent += " · 选区译文";
+    if (segment.partial) tag.textContent += " · " + t("选区译文");
     const content = document.createElement("div");
     content.className = "content";
     if (segment.sourceHash && segment.translation) {
@@ -92,11 +92,11 @@ function block(segment, translation = false) {
       e.classList.add("pending");
     }
     e.append(content);
-    for (const t of segment.otherRanges ?? []) {
+    for (const range of segment.otherRanges ?? []) {
       const detail = document.createElement("details"),
         summary = document.createElement("summary");
-      summary.textContent = "选区译文 · " + t.range.exact;
-      detail.append(summary, document.createTextNode(t.translation));
+      summary.textContent = t("选区译文") + " · " + range.range.exact;
+      detail.append(summary, document.createTextNode(range.translation));
       e.append(detail);
     }
   } else if (segment.sourceHash) {
@@ -331,7 +331,7 @@ $("#file").addEventListener("change", async (e) => {
   if (!requireLogin()) return;
   if (!canLeave()) return;
   if (file.size > 30 * 1024 * 1024) {
-    status("文件上限 30 MB");
+    status(t("文件上限 30 MB"));
     return;
   }
   setBusy(true);
@@ -351,7 +351,7 @@ $("#file").addEventListener("change", async (e) => {
       reader.readAsDataURL(file);
     });
     account.throwIfAborted();
-    status("正在保存到你的文档库…");
+    status(t("正在保存到你的文档库…"));
     if (isolated) {
       const snapshot = await parseFile(file, file.name, pdfjs);
       account.throwIfAborted();
@@ -379,12 +379,12 @@ $("#file").addEventListener("change", async (e) => {
     $("#meta").textContent = `我的文档 · ${segments.length} 段 · 已保存`;
     status(
       segments.length
-        ? "文档已保存到个人库，重新登录后仍可继续阅读。"
-        : "文档已保存，但未检测到文字层；扫描件暂不支持 OCR。",
+        ? t("文档已保存到个人库，重新登录后仍可继续阅读。")
+        : t("文档已保存，但未检测到文字层；扫描件暂不支持 OCR。"),
     );
   } catch (e) {
     if (account.aborted) return;
-    status("上传未完成：" + e.message + "；当前内容未保存，请重试。");
+    status(t("上传未完成：") + t(e.message) + t("；当前内容未保存，请重试。"));
   } finally {
     if (!account.aborted) setBusy(false);
   }
@@ -536,7 +536,7 @@ $("#settings").onclick = async () => {
     $("#config").showModal();
   } catch (e) {
     if (account.aborted) return;
-    status(e.message);
+    status(t(e.message));
   }
 };
 $("#config-close").onclick = () => $("#config").close();
@@ -557,10 +557,10 @@ $("#api-form").onsubmit = async (e) => {
     $("#api-key").value = "";
     await readConfig();
     $("#config").close();
-    status("个人 API 配置已加密保存。");
+    status(t("个人 API 配置已加密保存。"));
   } catch (e) {
     if (account.aborted) return;
-    $("#api-error").textContent = e.message;
+    $("#api-error").textContent = t(e.message);
   } finally {
     button.disabled = false;
   }
@@ -571,10 +571,10 @@ $("#clear-api").onclick = async () => {
     await api("/config", { method: "POST", body: { clear: true } });
     $("#api-key").value = "";
     $("#config").close();
-    status("个人 API 配置已清除。");
+    status(t("个人 API 配置已清除。"));
   } catch (e) {
     if (account.aborted) return;
-    $("#api-error").textContent = e.message;
+    $("#api-error").textContent = t(e.message);
   }
 };
 $("#stop").onclick = () => controller?.abort();
@@ -589,7 +589,7 @@ $("#translate").onclick = async () => {
     await readConfig();
   } catch (e) {
     if (account.aborted) return;
-    status(e.message);
+    status(t(e.message));
     return;
   }
   if (!config.configured) {
@@ -600,7 +600,11 @@ $("#translate").onclick = async () => {
   if (
     currentDoc.activeParseId &&
     !confirm(
-      "使用 " + config.model + " 翻译全文中未完成的段落至 " + language + "？",
+      t("使用 ") +
+        config.model +
+        t(" 翻译全文中未完成的段落至 ") +
+        language +
+        t("？"),
     )
   )
     return;
@@ -650,7 +654,7 @@ $("#translate").onclick = async () => {
     status(
       e.name === "AbortError"
         ? "已停止接收，已保存的译文保留。上游可能仍在执行或计费。"
-        : e.message + " 已完成的译文已保留，可重试。",
+        : t(e.message) + " 已完成的译文已保留，可重试。",
     );
   } finally {
     if (!account.aborted) {
@@ -814,7 +818,7 @@ async function checkIdentity() {
       }
     }
   } catch (e) {
-    if (!signal.aborted) status(e.message);
+    if (!signal.aborted) status(t(e.message));
   } finally {
     checking = false;
   }
@@ -851,7 +855,7 @@ $("#account").onclick = async () => {
   } catch (e) {
     if (!signal.aborted) {
       setBusy(false);
-      status("未确认服务端退出：" + e.message);
+      status("未确认服务端退出：" + t(e.message));
     }
   }
 };
@@ -875,7 +879,7 @@ $("#login-form").onsubmit = async (e) => {
     if (signal.aborted || !user) return;
     await showLibrary("mine");
   } catch (e) {
-    $("#login-error").textContent = e.message;
+    $("#login-error").textContent = t(e.message);
   } finally {
     e.submitter.disabled = false;
   }
@@ -884,7 +888,7 @@ function canLeave() {
   if (study) return study.canLeave();
   return (
     !$("#note-body").value.trim() ||
-    confirm("当前笔记尚未保存，是否放弃草稿并继续？")
+    confirm(t("当前笔记尚未保存，是否放弃草稿并继续？"))
   );
 }
 async function showLibrary(mode = "mine") {
@@ -910,7 +914,7 @@ async function showLibrary(mode = "mine") {
     drawLibrary();
   } catch (e) {
     if (account.aborted) return;
-    $("#library-info").textContent = e.message;
+    $("#library-info").textContent = t(e.message);
   }
 }
 function drawLibrary() {
@@ -975,7 +979,7 @@ async function loadDocument(id) {
   const account = sessionScope.signal;
   if (busy) return;
   setBusy(true);
-  status("正在打开文档与笔记…");
+  status(t("正在打开文档与笔记…"));
   try {
     if (isolated && user) {
       if (id.startsWith("example-"))
@@ -1023,7 +1027,7 @@ async function loadDocument(id) {
     );
   } catch (e) {
     if (account.aborted) return;
-    status(e.message);
+    status(t(e.message));
   } finally {
     if (!account.aborted) {
       setBusy(false);
@@ -1088,7 +1092,7 @@ function jumpTo(n) {
   const flat = flatText(left, n.blockId),
     start = uniqueQuote(flat.text, n.quote);
   if (start === -1 && flat.text.includes(n.quote)) {
-    status("旧引用有多处匹配，无法确定原位置。");
+    status(t("旧引用有多处匹配，无法确定原位置。"));
     return;
   }
   if (start >= 0) {
@@ -1103,7 +1107,7 @@ function jumpTo(n) {
       left.scrollTop +=
         el.getBoundingClientRect().top - left.getBoundingClientRect().top - 30;
       status("已定位到引用段落；旧引用文字无法精确匹配。");
-    } else status("引用无法定位，请重新打开文档。");
+    } else status(t("引用无法定位，请重新打开文档。"));
   }
 }
 function closeEditor() {
@@ -1129,7 +1133,7 @@ $("#quote-note").onclick = () => {
     try {
       study.quote();
     } catch (e) {
-      status(e.message);
+      status(t(e.message));
     }
     return;
   }
@@ -1178,7 +1182,7 @@ $("#note-form").onsubmit = async (e) => {
     status("笔记已保存，仅自己可见。");
   } catch (e) {
     if (account.aborted) return;
-    status(e.message);
+    status(t(e.message));
   } finally {
     e.submitter.disabled = false;
   }
@@ -1189,7 +1193,7 @@ $("#annotate").onclick = async () => {
     try {
       study.annotate();
     } catch (e) {
-      status(e.message);
+      status(t(e.message));
     }
     return;
   }
@@ -1219,7 +1223,7 @@ $("#annotate").onclick = async () => {
     status("批注已保存，可用「显示批注」开关控制显示。");
   } catch (e) {
     if (account.aborted) return;
-    status(e.message);
+    status(t(e.message));
   }
 };
 function renderNotes() {
@@ -1247,7 +1251,7 @@ function renderNotes() {
     edit.textContent = "编辑";
     edit.onclick = () => editNote(n);
     const remove = document.createElement("button");
-    remove.textContent = "移除";
+    remove.textContent = t("移除");
     remove.onclick = async () => {
       const account = sessionScope.signal;
       try {
@@ -1260,7 +1264,7 @@ function renderNotes() {
         status("笔记已移除。");
       } catch (e) {
         if (account.aborted) return;
-        status(e.message);
+        status(t(e.message));
       }
     };
     actions.append(edit, remove);
@@ -1292,7 +1296,7 @@ window.addEventListener("beforeunload", (e) => {
     if (session.user) sessionScope.reset(session.user);
     await loadDocument(lastDocument());
   } catch (e) {
-    status(e.message);
+    status(t(e.message));
     renderNotes();
   }
 })();
@@ -1311,7 +1315,7 @@ async function openVersion(id) {
     const file = await api(path + "/file", { signal }, true);
     const digest = await hash(await file.arrayBuffer());
     signal.throwIfAborted();
-    if (digest !== doc.sha256) throw Error("原件版本不一致");
+    if (digest !== doc.sha256) throw Error(t("原件版本不一致"));
     return file;
   };
   detachReader();
@@ -1370,7 +1374,7 @@ async function openVersion(id) {
   changeLanguage(language);
   status(
     !segments.length
-      ? "无可靠文字层，仅支持按页阅读。"
+      ? t("无可靠文字层，仅支持按页阅读。")
       : segments.some((s) => !s.reliable)
         ? "部分内容只能定位到段落或页面。"
         : "已加载保存的解析快照。",
@@ -1425,13 +1429,13 @@ async function openVersion(id) {
       if (
         signal.aborted ||
         !confirm(
-          "只将所选 " +
+          t("只将所选 ") +
             ranges.length +
-            " 段文字发送给 " +
+            t(" 段文字发送给 ") +
             config.model +
-            " 翻译至 " +
+            t(" 翻译至 ") +
             language +
-            "？",
+            t("？"),
         )
       )
         return;
@@ -1455,11 +1459,11 @@ async function openVersion(id) {
           ranges.map((r) => r.segmentKey),
           true,
         );
-        status("仅翻译选区，未覆盖已保存的整段译文。");
+        status(t("仅翻译选区，未覆盖已保存的整段译文。"));
       } catch (e) {
         if (account.aborted) throw e;
         throw e.name === "AbortError"
-          ? Error("已停止接收，上游可能仍在执行或计费。")
+          ? Error(t("已停止接收，上游可能仍在执行或计费。"))
           : e;
       } finally {
         if (!account.aborted) {

@@ -68,7 +68,7 @@ function configPaths(root) {
     .filter((p) => existsSync(join(root, p)))
     .sort();
 }
-function checkConfigs(root, paths) {
+export function checkConfigs(root, paths) {
   const key = read(root, "encryption.key");
   check(key.length === 32, "Invalid recovered master key");
   let decrypted = 0;
