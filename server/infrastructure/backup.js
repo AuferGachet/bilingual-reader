@@ -293,6 +293,8 @@ export function restore({ folder, key, commit, journal, latest }) {
       report: {
         ...report,
         snapshot: manifest.id,
+        sourceSchema: manifest.schema,
+        restoredSchema: connection.db.pragma("user_version", { simple: true }),
         replayed,
         watermark: expected.seq,
       },
