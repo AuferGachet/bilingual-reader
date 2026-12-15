@@ -121,6 +121,12 @@ function replayDeletion(db, row, unsafe) {
     case "document":
     case "note":
       erase(db, row);
+      // The anchor update trigger uses wall time. A restored detached quote
+      // must instead retain the same deletion time on every replay.
+      if (kind === "document")
+        db.prepare(
+          "UPDATE study_anchors SET updated=? WHERE owner=? AND doc=? AND parse IS NULL",
+        ).run(stamp, owner, id);
       break;
     case "analysis":
       run("DELETE FROM analyses WHERE owner=? AND id=?", id);
@@ -180,6 +186,9 @@ function replayDeletion(db, row, unsafe) {
         owner,
         id,
       );
+      db.prepare(
+        "UPDATE annotations SET updated=? WHERE owner=? AND id IN (SELECT annotation FROM annotation_category_links WHERE owner=? AND category=?)",
+      ).run(stamp, owner, owner, id);
       run("DELETE FROM annotation_categories WHERE owner=? AND id=?", id);
       break;
     // An unlink is a one-time event, not a permanent ban on an endpoint pair.
@@ -196,8 +205,13 @@ function replayDeletion(db, row, unsafe) {
           parent,
           label,
         ).changes
-      )
+      ) {
         bump(tag ? "notes" : "annotations", parent);
+        if (!tag)
+          db.prepare(
+            "UPDATE annotations SET updated=? WHERE owner=? AND id=?",
+          ).run(stamp, owner, parent);
+      }
       break;
     }
     default:

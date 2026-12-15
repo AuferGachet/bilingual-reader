@@ -59,7 +59,22 @@ function fields(o, keys) {
     "unknown-field",
   );
 }
-export function inspect(source) {
+function manifestFor(files) {
+  const manifest = [];
+  for (const [k, get] of files) {
+    const b = get();
+    manifest.push({ file: hash(k), bytes: b.length, sha256: digest(b) });
+  }
+  return manifest;
+}
+
+// SHA of the frozen tree for an independently approved offline copy.
+export function inventoryDigest(source) {
+  sandbox(source, /^rrc-legacy-[a-zA-Z0-9]{6}$/);
+  const { files, dirs } = tree(source);
+  return hash([manifestFor(files), dirs]);
+}
+export function inspect(source, approvedDigest) {
   sandbox(source, /^rrc-legacy-[a-zA-Z0-9]{6}$/);
   const { files, dirs } = tree(source);
   const read = (k) => {
@@ -76,8 +91,13 @@ export function inspect(source) {
   }
   const marker = json("snapshot.json");
   fields(marker, "kind version producer");
-  check(marker.kind === "synthetic" && marker.version === 1, "synthetic-only");
-  const manifest = [],
+  check(
+    (approvedDigest
+      ? marker.kind === "offline-copy" && /^[a-f0-9]{64}$/.test(approvedDigest)
+      : marker.kind === "synthetic") && marker.version === 1,
+    "synthetic-only",
+  );
+  const manifest = manifestFor(files),
     issues = [],
     accounts = [],
     examples = new Map(),
@@ -94,11 +114,9 @@ export function inspect(source) {
       issues.push({ file: hash(key), code: e.reason || "invalid-record" });
     }
   }
-  for (const [k, get] of files) {
-    const b = get();
-    manifest.push({ file: hash(k), bytes: b.length, sha256: digest(b) });
-  }
   report.input = hash([manifest, dirs]);
+  if (approvedDigest)
+    check(report.input === approvedDigest, "copy-digest-mismatch");
   for (const d of dirs)
     if (!/^(public|data(\/[0-9a-f]{24})?)$/.test(d))
       issues.push({ file: hash(d), code: "unknown-directory" });

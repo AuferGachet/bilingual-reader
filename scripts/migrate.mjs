@@ -11,7 +11,7 @@ import { project } from "./legacy/project.mjs";
 
 import { reconcile } from "./legacy/reconcile.mjs";
 const version = 1;
-function fingerprint(db, directory) {
+export function fingerprint(db, directory) {
   check(
     db.pragma("integrity_check", { simple: true }) === "ok" &&
       !db.pragma("foreign_key_check").length,
