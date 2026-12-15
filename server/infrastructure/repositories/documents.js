@@ -1,3 +1,4 @@
+import { assistantFor } from "./assistant.js";
 import { knowledgeFor } from "./knowledge.js";
 import { lifecycleFor } from "./lifecycle.js";
 import { drainPurge } from "../purge.js";
@@ -343,7 +344,7 @@ export function documentRepository(connection) {
       };
     }
     const knowledge = knowledgeFor({ get, all, run });
-    return {
+    const repo = {
       doc,
       file: (id) => file(id),
       ...lifecycleFor({
@@ -413,5 +414,15 @@ export function documentRepository(connection) {
         operation,
       }),
     };
+    repo.assistant = assistantFor({
+      repo,
+      get,
+      all,
+      run,
+      operation,
+      owner,
+      connection,
+    });
+    return repo;
   };
 }

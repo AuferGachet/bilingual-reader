@@ -1,3 +1,4 @@
+import { assistant } from "./experience/assistant.js";
 import {
   matchesMark,
   languageLayer,
@@ -711,6 +712,10 @@ export function studyPanel({
         );
       });
     button(card, "分享", () => share(n, data.tags, signal));
+    button(card, "AI 解读", () => analyze({ note: n }));
+    button(card, "查看 AI 来源", () =>
+      analyze({ page: "provenance", asset: { kind: "note", id: n.id } }),
+    );
     remove(card, "note", n);
     n.references.forEach((r, i) => {
       const key = { referenceId: r.id, referenceRevision: r.revision };
@@ -767,7 +772,34 @@ export function studyPanel({
       });
     });
   }
+  const launch = assistant({
+    owner,
+    api,
+    signal,
+    refresh,
+    async go(source) {
+      if (source.kind === "note") return space.enter("library", source.id);
+      space.hide();
+      document.dispatchEvent(new Event("rrc-read"));
+      if (page?.id !== source.documentId) await navigate(source.documentId);
+      if (
+        page?.id === source.documentId &&
+        source.ranges &&
+        page.parse.id === source.parseId
+      )
+        page.reader.preview({ ...source, resolutionState: "exact" });
+    },
+  });
+  function analyze(options = {}) {
+    let selection;
+    if (!options.note && !options.page)
+      try {
+        selection = currentSource();
+      } catch {}
+    return launch({ documentId: page?.id, selection, ...options });
+  }
   const space = knowledgeSpace({
+    analyze,
     owner,
     api,
     signal,
@@ -792,8 +824,14 @@ export function studyPanel({
     toggle.textContent = showRefs ? "隐藏引用提示" : "显示引用提示";
     draw();
   });
+  document.addEventListener(
+    "rrc-frameworks",
+    () => analyze({ page: "frames" }),
+    { signal },
+  );
   refresh().catch(warn);
   return {
+    analyze,
     recent: () => data.notes.slice(0, 3),
     enter: space.enter,
     hide: space.hide,

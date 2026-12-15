@@ -215,6 +215,7 @@ export function workspace({
   btn(switches, "工具", () => body.classList.toggle("tools"));
   btn(bar, "我的 API", () => $("#settings").click(), "phone-tool");
   btn(bar, "导出双语", () => $("#export").click(), "phone-tool");
+  btn(bar, "AI 解读", () => study.analyze());
   const append = btn(bar, "追加到笔记", () => study.appendSelection());
   $("#quote-note").after(append);
   header.addEventListener(
