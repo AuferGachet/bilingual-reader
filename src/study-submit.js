@@ -3,7 +3,12 @@
 export async function submitEdit(
   value,
   pending,
-  { send, readNote, checkpoint },
+  {
+    send,
+    readNote,
+    checkpoint,
+    expectedRevision = (request) => request.revision + 1,
+  },
 ) {
   async function post(request) {
     let receipt;
@@ -16,7 +21,7 @@ export async function submitEdit(
     }
     if (
       !receipt?.id ||
-      receipt.revision !== request.revision + 1 ||
+      receipt.revision !== expectedRevision(request) ||
       (request.id && receipt.id !== request.id)
     )
       throw Error("尚未收到有效保存回执");

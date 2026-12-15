@@ -1,3 +1,4 @@
+import { adoptionJournal } from "./adoption.js";
 import { modes } from "./ai-presets.js";
 import "./assistant.css";
 const labels = {
@@ -37,7 +38,7 @@ function expand(parent, title, open = false) {
   d.open = open;
   return d;
 }
-export function assistant({ api, signal, refresh, go }) {
+export function assistant({ owner, api, signal, refresh, go }) {
   const call = (action, body = {}) =>
     api("/v2/ai/" + action, { method: "POST", body });
   return async function launch({
@@ -45,6 +46,7 @@ export function assistant({ api, signal, refresh, go }) {
     selection,
     documentId,
     page = "new",
+    asset,
   } = {}) {
     const dialog = el(document.body, "dialog");
     dialog.className = "ai-sheet";
@@ -52,6 +54,7 @@ export function assistant({ api, signal, refresh, go }) {
     dialog.setAttribute("aria-label", "阅读助手");
     const head = el(dialog, "header"),
       status = el(dialog, "p"),
+      recovery = el(dialog, "div"),
       main = el(dialog, "section");
     status.setAttribute("role", "status");
     let generation = 0,
@@ -129,17 +132,182 @@ export function assistant({ api, signal, refresh, go }) {
       return true;
     }
     el(head, "strong", "rrc. / 阅读助手");
-    button(head, "新分析", () => {
-      if (reset()) compose();
-    });
-    button(head, "分析历史", () => {
-      if (reset()) return history();
-    });
-    button(head, "个人框架", () => {
-      if (reset()) frames();
-    });
+    if (page !== "provenance") {
+      button(head, "新分析", () => {
+        if (reset()) compose();
+      });
+      button(head, "分析历史", () => {
+        if (reset()) return history();
+      });
+      button(head, "个人框架", () => {
+        if (reset()) frames();
+      });
+    }
     button(head, "关闭", leave);
     dialog.showModal();
+    function journal() {
+      return adoptionJournal(owner, call);
+    }
+    function showTarget(parent, { target, sources }) {
+      el(
+        parent,
+        "h3",
+        target.label +
+          " · " +
+          (target.kind === "relation"
+            ? "建立关系"
+            : target.id
+              ? "追加正文"
+              : "新建 " + target.title),
+      );
+      el(parent, "article", target.content);
+      el(parent, "p", "AI 来源 · " + sources.map(label).join("、"));
+      if (target.attach)
+        for (const source of sources.filter((s) => s.ranges))
+          el(
+            parent,
+            "blockquote",
+            "添加引用 · " + source.label + "\n" + source.quoteSnapshot,
+          );
+    }
+    async function acknowledged(entry) {
+      if (!active()) return;
+      journal().clear(entry);
+      recovery.replaceChildren();
+      status.textContent = "已写入";
+      try {
+        await refresh();
+        cat = await call("catalog");
+      } catch {
+        status.textContent = "已写入，列表刷新失败，请刷新查看";
+      }
+    }
+    // Looking up a receipt is read-only. Only a user's explicit retry can write.
+    async function recover() {
+      const store = journal(),
+        entry = store.pending();
+      if (!entry) return false;
+      recovery.replaceChildren();
+      dialog.scrollTop = 0;
+      const line = el(recovery, "p", "正在核对此前的采纳结果…");
+      try {
+        const state = await store.check(entry);
+        if (!active() || !line.isConnected) return true;
+        if (state.status === "committed") {
+          const r = state.receipt;
+          line.textContent =
+            "已核实此前采纳成功 · " +
+            (entry.pending.kind === "relation"
+              ? "知识关系"
+              : entry.pending.id
+                ? "追加正文"
+                : "新建笔记") +
+            " · " +
+            r.id +
+            " · v" +
+            r.revision +
+            "，无需重复写入。";
+          button(recovery, "知道了", async () => {
+            await acknowledged(entry);
+            await recover();
+          });
+        } else if (state.status === "expired") {
+          line.textContent =
+            "此前操作没有提交回执，确认已失效。请重新预览后决定是否采纳。";
+          button(recovery, "知道了", () => {
+            store.clear(entry);
+            recovery.replaceChildren();
+            return recover();
+          });
+        } else {
+          line.textContent =
+            "暂未收到采纳回执。可用原操作编号重新确认，已提交的内容不会重复写入。";
+          showTarget(recovery, state);
+          button(recovery, "确认重试原操作", async () => {
+            try {
+              await store.retry(entry);
+              await acknowledged(entry);
+            } catch (e) {
+              line.textContent = e.message;
+              if (!store.pending()) recovery.replaceChildren();
+              status.textContent = e.message;
+            }
+          });
+          button(recovery, "重新核对", recover);
+          button(recovery, "放弃未提交操作", async () => {
+            const result = await call("cancelAdoption", {
+              ticket: entry.pending.operationId,
+            });
+            if (result.status === "expired") {
+              store.clear(entry);
+              recovery.replaceChildren();
+            }
+            await recover();
+          });
+        }
+      } catch {
+        line.textContent = "暂时无法确认此前写入，请恢复连接后核对。";
+        button(recovery, "重新核对", recover);
+      }
+      return true;
+    }
+    async function provenance() {
+      view(asset.kind === "note" ? "笔记 · AI 来源" : "知识关系 · AI 来源");
+      const g = generation;
+      const records = await call("provenance", asset);
+      if (!active() || generation !== g) return;
+      if (!records.length) el(main, "p", "暂无 AI 采纳记录");
+      for (const record of records) {
+        const block = expand(
+          main,
+          "采纳于 " + new Date(record.adoptedAt).toLocaleString(),
+          true,
+        );
+        el(
+          block,
+          "small",
+          modes[record.mode][0] +
+            " · " +
+            record.model.model +
+            " · " +
+            record.model.baseUrl,
+        );
+        el(block, "small", "生成于 " + new Date(record.time).toLocaleString());
+        el(block, "strong", "实际采纳内容");
+        el(block, "article", record.content);
+        for (const [i, source] of record.sources.entries()) {
+          const state = {
+            current: "当前有效",
+            changed: "来源已变化 · 历史版本",
+            unavailable: "来源不可用",
+          }[source.status];
+          const row = expand(
+            block,
+            i +
+              1 +
+              ". " +
+              labels[source.kind] +
+              " · " +
+              source.label +
+              " · v" +
+              source.revision +
+              " · " +
+              state,
+            true,
+          );
+          if (source.parseId) el(row, "small", "解析版本 " + source.parseId);
+          el(row, "small", "材料版本 " + source.version);
+          if (source.quoteSnapshot) el(row, "blockquote", source.quoteSnapshot);
+          const quotes = record.citations.filter((c) => c.source === i + 1);
+          el(
+            row,
+            "small",
+            quotes.length ? "生成时已核验的引用" : "无已核验引用",
+          );
+          for (const c of quotes) el(row, "blockquote", c.quote);
+        }
+      }
+    }
     function key(r) {
       return r.kind + ":" + r.id;
     }
@@ -578,44 +746,38 @@ export function assistant({ api, signal, refresh, go }) {
         edge();
       }
       async function previewWrite(target) {
+        try {
+          if (await recover()) return;
+        } catch {
+          throw Error("本机存储不可用，无法安全采纳。");
+        }
         const data = await call("preview", { ...ref, target });
         if (!active()) return;
         const confirmBox = el(dialog, "dialog");
         confirmBox.className = "ai-sheet";
-        el(
-          confirmBox,
-          "h2",
-          data.target.label +
-            " · " +
-            (target.kind === "relation"
-              ? "建立关系"
-              : target.id
-                ? "追加正文"
-                : "新建 " + target.title),
-        );
-        el(confirmBox, "article", data.target.content);
-        el(confirmBox, "p", "AI 来源 · " + data.sources.map(label).join("、"));
-        if (data.target.attach)
-          for (const s of data.sources.filter((s) => s.ranges))
-            el(
-              confirmBox,
-              "blockquote",
-              "添加引用 · " + s.label + "\n" + s.quoteSnapshot,
-            );
+        showTarget(confirmBox, data);
         const msg = el(confirmBox, "p");
         button(confirmBox, "取消", () => confirmBox.close());
         button(
           confirmBox,
           "确认写入",
           async () => {
+            const store = journal();
             try {
-              await call("adopt", { ticket: data.ticket, confirm: true });
+              if (store.pending()) {
+                confirmBox.close();
+                await recover();
+                return;
+              }
+              const { entry } = await store.start(data);
               confirmBox.close();
-              status.textContent = "已写入";
-              await refresh();
-              cat = await call("catalog");
+              await acknowledged(entry);
             } catch (e) {
               msg.textContent = e.message;
+              if (active() && store.pending()) {
+                confirmBox.close();
+                await recover();
+              }
             }
           },
           true,
@@ -746,7 +908,14 @@ export function assistant({ api, signal, refresh, go }) {
       }
     }
     try {
+      if (page === "provenance") return await provenance();
       cat = await call("catalog");
+      if (!active()) return;
+      try {
+        await recover();
+      } catch {
+        el(recovery, "p", "本机存储不可用，无法安全采纳。");
+      }
       if (!active()) return;
       if (note) choose({ kind: "note", id: note.id });
       if (selection)

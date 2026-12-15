@@ -383,6 +383,9 @@ export function knowledgeSpace({
     el("strong", r, edgeText(e));
     if (e.explanation) el("p", r, e.explanation);
     button(r, "编辑关系", () => editEdge(notes.get(e.fromNoteId), e));
+    button(r, "查看 AI 来源", () =>
+      analyze({ page: "provenance", asset: { kind: "relation", id: e.id } }),
+    );
     remove(r, "relation", e);
   }
   function manage(data) {

@@ -1,3 +1,4 @@
+import { adoptionJournal } from "../src/experience/adoption.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID, randomBytes } from "node:crypto";
@@ -475,4 +476,181 @@ test("an expired confirmation cannot send even if the original payload is replay
     { status: 404 },
   );
   assert.equal(count, 0);
+});
+
+function browserStore() {
+  const data = new Map();
+  return {
+    get length() {
+      return data.size;
+    },
+    key: (i) => [...data.keys()][i],
+    getItem: (k) => data.get(k),
+    setItem: (k, v) => data.set(k, v),
+    removeItem: (k) => data.delete(k),
+  };
+}
+for (const append of [false, true])
+  test(
+    "lost AI " +
+      (append ? "append" : "create") +
+      " reply recovers from durable receipt after reload and service restart",
+    async (t) => {
+      const { a, n, call, run, calls } = setup(t);
+      const { taskId } = await run();
+      const preview = await call("preview", {
+        taskId,
+        target: {
+          kind: "note",
+          id: append ? n.id : undefined,
+          content: "confirmed excerpt",
+        },
+      });
+      const storage = browserStore();
+      const first = adoptionJournal(
+        alice,
+        async (action, data) => {
+          assert.equal(action, "adopt");
+          assert.equal(
+            JSON.parse(storage.getItem(storage.key(0))).pending.operationId,
+            preview.ticket,
+          );
+          await call(action, data);
+          throw Error("response lost");
+        },
+        storage,
+      );
+      await assert.rejects(first.start(preview), /lost/);
+      assert.doesNotMatch(
+        storage.getItem(storage.key(0)),
+        /confirmed excerpt|private-key/,
+      );
+      assert.equal(adoptionJournal(bob, call, storage).pending(), undefined);
+      assert.deepEqual(
+        await call("adoptionStatus", { ticket: preview.ticket }, bob),
+        { status: "expired" },
+      );
+      await call("discard", { taskId });
+      const restarted = assistantService(() =>
+        assert.fail("unexpected provider call"),
+      );
+      const recover = adoptionJournal(
+        alice,
+        (action, x) => restarted(alice, a, () => config, action, x),
+        storage,
+      );
+      const pending = recover.pending();
+      assert.throws(() => recover.start(preview), /核对/);
+      const state = await recover.check(pending);
+      assert.equal(state.status, "committed");
+      assert.deepEqual((await recover.retry(pending)).receipt, state.receipt);
+      assert.deepEqual((await recover.retry(pending)).receipt, state.receipt);
+      assert.equal(a.study().notes.length, append ? 2 : 3);
+      assert.equal(
+        a.notePage("", state.receipt.id).notes[0].body,
+        append ? "first\n\nconfirmed excerpt" : "confirmed excerpt",
+      );
+      assert.equal(a.assistant.provenance(state.receipt.id, "note").length, 1);
+      recover.clear(pending);
+      assert.equal(recover.pending(), undefined);
+      assert.equal(calls.length, 1);
+    },
+  );
+test("read-only recovery never submits a missing request and cancellation revokes its ticket", async (t) => {
+  const { call, a, run } = setup(t);
+  const { taskId } = await run();
+  const preview = await call("preview", {
+    taskId,
+    target: { kind: "note", content: "unsubmitted" },
+  });
+  const storage = browserStore();
+  const first = adoptionJournal(
+    alice,
+    async () => {
+      throw Error("offline");
+    },
+    storage,
+  );
+  await assert.rejects(first.start(preview), /offline/);
+  const reopened = adoptionJournal(alice, call, storage),
+    entry = reopened.pending();
+  assert.equal((await reopened.check(entry)).status, "pending");
+  assert.equal(a.study().notes.length, 2);
+  await call("cancelAdoption", { ticket: preview.ticket });
+  assert.equal((await reopened.check(entry)).status, "expired");
+  await assert.rejects(reopened.retry(entry), { status: 404 });
+  assert.equal(a.study().notes.length, 2);
+  const blocked = adoptionJournal(alice, call, {
+    length: 0,
+    setItem() {
+      throw Error("storage full");
+    },
+  });
+  await assert.rejects(
+    blocked.start({ ...preview, ticket: "unused" }),
+    /storage full/,
+  );
+});
+test("adopted note and relation retain exact evidence and live source status independently of history", async (t) => {
+  const { call, run, a, n, m, save } = setup(t);
+  const { taskId } = await run({
+    mode: "connect",
+    refs: [n, m].map((v) => ({ kind: "note", id: v.id })),
+  });
+  const saved = await call("save", { taskId, confirm: true });
+  const refs = [];
+  for (const target of [
+    { kind: "note", content: "edited answer" },
+    {
+      kind: "relation",
+      fromNoteId: n.id,
+      toNoteId: m.id,
+      typeId: "supports",
+      content: "  edited reason  ",
+    },
+  ]) {
+    const { ticket } = await call("preview", { analysisId: saved.id, target });
+    const receipt = await call("adopt", { ticket, confirm: true });
+    refs.push({ id: receipt.id, kind: target.kind });
+  }
+  await call("delete", { ...saved, operationId: randomUUID(), confirm: true });
+  await call("discard", { taskId });
+  assert.equal((await call("history")).length, 0);
+  for (const ref of refs) {
+    const [r] = await call("provenance", ref);
+    assert.equal(
+      r.content,
+      ref.kind === "note" ? "edited answer" : "edited reason",
+    );
+    assert.equal(r.model.model, config.model);
+    assert.ok(Date.parse(r.adoptedAt) >= Date.parse(r.time));
+    assert.equal(r.sources[0].revision, 1);
+    assert.equal(r.sources[0].status, "current");
+    assert.equal(r.citations.length, 1);
+    assert.equal(r.citations[0].quote, "first");
+    assert.doesNotMatch(JSON.stringify(r), /private-key|ghost/);
+    await assert.rejects(call("provenance", ref, bob), { status: 404 });
+  }
+  save(a, "changed", n);
+  for (const ref of refs) {
+    const [r] = await call("provenance", ref);
+    assert.equal(r.sources[0].status, "changed");
+    assert.equal(r.sources[1].status, "current");
+    assert.equal(r.citations[0].quote, "first");
+  }
+  const { revision, impactHash } = a.impact("note", m.id);
+  a.lifecycle({
+    kind: "note",
+    id: m.id,
+    action: "trash",
+    operationId: randomUUID(),
+    revision,
+    impactHash,
+    confirm: true,
+  });
+  assert.equal(
+    (await call("provenance", refs[0]))[0].sources[1].status,
+    "unavailable",
+  );
+  await assert.rejects(call("provenance", refs[1]), { status: 404 });
 });

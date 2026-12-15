@@ -713,27 +713,9 @@ export function studyPanel({
       });
     button(card, "分享", () => share(n, data.tags, signal));
     button(card, "AI 解读", () => analyze({ note: n }));
-    if (parent !== list)
-      button(card, "查看 AI 来源", async () => {
-        const records = await api("/v2/ai/provenance", {
-          method: "POST",
-          body: { id: n.id },
-        });
-        element(
-          "small",
-          card,
-          records
-            .map(
-              (r) =>
-                r.model.model +
-                " · " +
-                r.time +
-                " · " +
-                r.sources.map((s) => s.label).join("、"),
-            )
-            .join("\n") || "暂无采纳来源",
-        );
-      });
+    button(card, "查看 AI 来源", () =>
+      analyze({ page: "provenance", asset: { kind: "note", id: n.id } }),
+    );
     remove(card, "note", n);
     n.references.forEach((r, i) => {
       const key = { referenceId: r.id, referenceRevision: r.revision };
@@ -791,6 +773,7 @@ export function studyPanel({
     });
   }
   const launch = assistant({
+    owner,
     api,
     signal,
     refresh,

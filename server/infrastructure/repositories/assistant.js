@@ -268,7 +268,7 @@ export function assistantFor({
         fromNoteId: a.id,
         toNoteId: b.id,
         typeId: type.id,
-        content: field(content, 2000),
+        content: field(content, 2000).trim(),
         label: [
           a.title || a.id,
           type.name,
@@ -290,8 +290,12 @@ export function assistantFor({
       content,
     };
   }
-  function adopt(x, preview, provenance) {
-    return operation("ai-adopt", x.ticket, x).commit(() => {
+  // Use the original B6 receipt hash even after the preview ticket expires.
+  function adoption(ticket) {
+    return operation("ai-adopt", ticket, { ticket, operationId: ticket });
+  }
+  function adopt(ticket, preview, provenance) {
+    return adoption(ticket).commit(() => {
       const t = target(preview);
       if (hash(t) !== hash(preview)) stale();
       const changes =
@@ -360,15 +364,25 @@ export function assistantFor({
     asset,
     write,
     target,
+    adoptionReceipt: (ticket) => adoption(ticket).previous(),
     adopt,
     task,
     cleanup: () =>
       connection.db
         .prepare("DELETE FROM task_executions WHERE expires<=?")
         .run(Date.now()),
-    provenance: (id) =>
-      all("SELECT body FROM ai_provenance WHERE owner=? AND note=?", id).map(
-        (r) => JSON.parse(r.body),
-      ),
+    provenance(id, kind) {
+      if (kind !== "note" && kind !== "relation") fail(400, "无效的来源类型");
+      if (kind === "note") note(id);
+      else if (!repo.graph("", id).relations.length) missing();
+      const sql =
+        kind === "note"
+          ? "SELECT body,created FROM ai_provenance WHERE owner=? AND note=? ORDER BY created DESC,rowid DESC"
+          : "SELECT body,created FROM ai_provenance WHERE owner=? AND relation=? ORDER BY created DESC,rowid DESC";
+      return all(sql, id).map(({ body, created }) => ({
+        ...JSON.parse(body),
+        adoptedAt: created,
+      }));
+    },
   };
 }

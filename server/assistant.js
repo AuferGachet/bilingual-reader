@@ -147,7 +147,10 @@ export function assistantService(provider = completion, ttl = 30 * 60 * 1000) {
       return t.result;
     }
     if (action === "catalog") return db.catalog();
-    if (action === "provenance") return db.provenance(field(x.id, 100));
+    if (action === "provenance")
+      return db
+        .provenance(field(x.id, 100, true), x.kind ?? "note")
+        .map((record) => publicResult(db, record));
     if (action === "search") return repo.search(field(x.query, 500, true));
     if (action === "framework") return db.write("framework", x);
     if (action === "history")
@@ -350,14 +353,28 @@ export function assistantService(provider = completion, ttl = 30 * 60 * 1000) {
         sources: publicResult(db, r).sources,
       };
     }
-    if (action === "adopt") {
-      requireConfirm(x);
-      const t = find(x.ticket, "ticket");
-      return db.adopt(
-        { ticket: t.id, operationId: t.id },
-        t.target,
-        t.provenance,
-      );
+    if (["adopt", "adoptionStatus", "cancelAdoption"].includes(action)) {
+      if (action === "adopt") requireConfirm(x);
+      const ticket = field(x.ticket, 100, true);
+      const receipt = db.adoptionReceipt(ticket);
+      if (action !== "adopt") {
+        if (receipt) return { status: "committed", receipt };
+        const pending = tasks.get(ticket);
+        if (pending?.owner !== owner || pending.type !== "ticket")
+          return { status: "expired" };
+        if (action === "cancelAdoption") {
+          tasks.delete(ticket);
+          return { status: "expired" };
+        }
+        return {
+          status: "pending",
+          target: pending.target,
+          sources: pending.provenance.sources,
+        };
+      }
+      if (receipt) return receipt;
+      const t = find(ticket, "ticket");
+      return db.adopt(ticket, t.target, t.provenance);
     }
     fail(404, "未知操作");
   };
