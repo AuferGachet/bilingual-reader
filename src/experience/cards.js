@@ -172,7 +172,7 @@ export function paper(stack, current, adjacent, commit, inspect) {
   };
   stack.onkeydown = (e) => {
     if (
-      (e.target === current() || e.target.tagName === "P") &&
+      (e.target === current() || e.target.classList.contains("k-content")) &&
       ["ArrowRight", "ArrowLeft", "Enter"].includes(e.key) &&
       !e.shiftKey &&
       !selected()

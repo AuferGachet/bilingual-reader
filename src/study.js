@@ -680,7 +680,9 @@ export function studyPanel({
     const card = element("article", parent);
     card.className = "note-card";
     element("strong", card, (n.favorite ? "★ " : "") + title(n));
-    element("div", card).innerHTML = markdown(n.body);
+    const body = element("div", card);
+    body.dataset.private = "";
+    body.innerHTML = markdown(n.body);
     for (const tag of data.tags.filter((t) => n.tags.includes(t.id)))
       element("small", card, "#" + tag.name + " ");
     button(card, "编辑笔记", () =>

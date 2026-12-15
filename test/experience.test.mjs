@@ -11,7 +11,7 @@ import {
   restoreRound,
 } from "../src/experience/cards.js";
 import { classify, matchesMark } from "../src/experience/reading.js";
-import { shareText, paginate } from "../src/experience/share.js";
+import { shareText, paginate, layoutRuns } from "../src/experience/share.js";
 import { palettes, contrast } from "../src/experience/themes.js";
 import {
   validPreferences,
@@ -246,4 +246,34 @@ test("review wraps in both directions without changing order or checkpointing a 
 test("empty and single-note rounds cannot advance", () => {
   for (const length of [0, 1])
     for (const step of [-1, 1]) assert.equal(neighbor(0, step, length), 0);
+});
+
+test("image pagination measures the rendered styles without splitting graphemes", () => {
+  const bold = { bold: true },
+    plain = {},
+    code = { code: true };
+  const pages = layoutRuns(
+    [
+      { text: "A", style: plain },
+      { text: "读书", style: bold },
+      { text: "👩🏽‍💻", style: code },
+    ],
+    3,
+    1,
+    (text, style) => (style.code ? 1 : text.length * (style.bold ? 2 : 1)),
+  );
+  assert.deepEqual(
+    pages.map(([line]) => line.map((r) => [r.text, r.x, r.width])),
+    [
+      [
+        ["A", 0, 1],
+        ["读", 1, 2],
+      ],
+      [
+        ["书", 0, 2],
+        ["👩🏽‍💻", 2, 1],
+      ],
+    ],
+  );
+  assert.equal(pages[1][0][0].style, bold);
 });

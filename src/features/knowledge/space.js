@@ -1,3 +1,4 @@
+import { noteMarkdown } from "../../experience/note-markdown.js";
 import {
   neighbor,
   paper,
@@ -638,12 +639,11 @@ export function knowledgeSpace({
       card.setAttribute("role", "group");
       card.setAttribute("aria-label", t("按住纸张拖动或使用左右方向键"));
       el("small", card, count(i));
-      if (n.title) el("h2", card, n.title);
-      const content = el(
-        "p",
-        card,
-        n.body || n.references[0]?.anchor.quoteSnapshot,
-      );
+      if (n.title) el("h2", card, n.title).dataset.private = "";
+      const content = row(card, "k-content");
+      content.dataset.private = "";
+      if (n.body.trim()) content.innerHTML = noteMarkdown(n.body);
+      else content.textContent = n.references[0]?.anchor.quoteSnapshot ?? "";
       content.tabIndex = 0;
       const actions = row(card);
       button(actions, "查看详情", () => inspect(n.id));
@@ -699,7 +699,7 @@ export function knowledgeSpace({
       const old = current(),
         focus = old.contains(document.activeElement);
       old.inert = true;
-      old.querySelector("p").scrollTop = 0;
+      old.querySelector(".k-content").scrollTop = 0;
       round.index = at(step);
       next.inert = false;
       status.textContent = count(round.index);

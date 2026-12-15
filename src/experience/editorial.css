@@ -399,7 +399,7 @@
   margin: 0;
   background: transparent;
 }
-.rrc .knowledge .k-card p {
+.rrc .knowledge .k-card .k-content {
   font: 22px/1.68 var(--serif);
   overflow: auto;
   flex: 1;
@@ -657,7 +657,7 @@
 .rrc .knowledge .k-card :is(small, p) {
   color: #382c35 !important;
 }
-.rrc .knowledge .k-card p {
+.rrc .knowledge .k-card .k-content {
   line-height: 1.65;
 }
 .rrc .knowledge[data-mode="review"] .k-card {
@@ -742,7 +742,7 @@
   .rrc .knowledge .k-body {
     padding: 0 20px 15px;
   }
-  .rrc .knowledge .k-card p {
+  .rrc .knowledge .k-card .k-content {
     font-size: 21px;
   }
   .rrc .study-panel .md-tools button {
@@ -753,7 +753,7 @@
     max-height: calc(var(--vv) - 76px);
   }
 }
-.rrc .k-card p {
+.rrc .k-card .k-content {
   touch-action: pan-y;
   overflow-x: hidden;
 }
@@ -855,7 +855,7 @@
     top: var(--offset, 0px);
     bottom: auto;
   }
-  .rrc .k-card p {
+  .rrc .k-card .k-content {
     overscroll-behavior-y: contain;
   }
   .rrc .knowledge .k-body {
@@ -916,4 +916,58 @@
 
 .rrc .k-stack:not(:has(.k-card:not([inert]))) {
   visibility: hidden;
+}
+
+.rrc .knowledge .k-card .k-content {
+  width: 100%;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.rrc .knowledge .k-card .k-content:has(> *) {
+  white-space: normal;
+}
+.rrc
+  .knowledge
+  .k-content
+  :is(h1, h2, h3, h4, h5, h6, p, ol, ul, blockquote, pre, table) {
+  margin: 0 0 0.65em;
+  font: inherit;
+  color: inherit;
+}
+.rrc .knowledge .k-content :is(h1, h2, h3, h4, h5, h6) {
+  font-weight: 700;
+  font-size: 1.1em;
+  line-height: 1.32;
+}
+.rrc .knowledge .k-content :is(ul, ol) {
+  padding-inline-start: 1.4em;
+}
+.rrc .knowledge .k-content blockquote {
+  border-left: 3px solid #916779;
+  padding-left: 0.75em;
+}
+.rrc .knowledge .k-content :is(strong, em, del, code, a) {
+  color: inherit;
+}
+.rrc .knowledge .k-content a {
+  text-decoration: underline;
+}
+.rrc .knowledge .k-content pre {
+  white-space: pre-wrap;
+}
+.rrc .knowledge .k-content code {
+  font:
+    0.88em ui-monospace,
+    monospace;
+  background: #382c3512;
+  border-radius: 0.2em;
+}
+.rrc .knowledge .k-content table {
+  border-collapse: collapse;
+  width: 100%;
+  table-layout: fixed;
+}
+.rrc .knowledge .k-content :is(th, td) {
+  border: 1px solid #916779;
+  padding: 0.2em;
 }
