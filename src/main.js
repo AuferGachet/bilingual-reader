@@ -1,3 +1,4 @@
+import { figureLabels, translationQueue } from "./pdf-figures.js";
 import { translationFlow } from "./translation-flow.js";
 import {
   OPENAI,
@@ -60,6 +61,7 @@ let isolated = false,
   readerSession = null,
   language = "zh-CN";
 function detachReader() {
+  figures.clear();
   windowedPDF = null;
   readerSession?.abort();
   readerSession = null;
@@ -87,6 +89,7 @@ const safe = (s) =>
     FORBID_ATTR: ["style"],
   });
 const status = (s) => ($("#status").textContent = s);
+let figures = new Map();
 function block(segment, translation = false) {
   const e = document.createElement("article");
   e.className = "block";
@@ -104,9 +107,11 @@ function block(segment, translation = false) {
     } else if (segment.translation)
       content.innerHTML = safe(marked.parse(segment.translation));
     else {
-      content.textContent = segment.stale
-        ? "旧版译文已失效，请重新翻译。"
-        : "等待翻译…";
+      content.textContent = figures.has(segment)
+        ? segment.text
+        : segment.stale
+          ? "旧版译文已失效，请重新翻译。"
+          : "等待翻译…";
       e.classList.add("pending");
     }
     e.append(content);
@@ -130,6 +135,8 @@ function block(segment, translation = false) {
   return e;
 }
 function drawTranslations() {
+  figures = figureLabels(segments);
+  let details;
   right.replaceChildren();
   paint("reader-target", []);
   let page = 0;
@@ -141,11 +148,39 @@ function drawTranslations() {
       h.textContent = `PAGE ${page}`;
       right.append(h);
     }
-    right.append(block(s, true));
+    const group = figures.get(s);
+    if (!group) right.append(block(s, true));
+    else {
+      if (group.labels[0] === s) {
+        details = document.createElement("details");
+        details.className = "block figure-labels";
+        const summary = document.createElement("summary"),
+          label = document.createElement("label"),
+          include = document.createElement("input");
+        summary.textContent =
+          t("图内文字") +
+          " · " +
+          group.labels.length +
+          " · " +
+          t("全文翻译默认跳过");
+        include.type = "checkbox";
+        include.disabled = busy;
+        include.onchange = () => {
+          group.include = include.checked;
+        };
+        label.append(include, t("全文翻译时包含这组文字"));
+        details.append(summary, label);
+        right.append(details);
+      }
+      details.append(block(s, true));
+    }
   }
 }
 function setBusy(value) {
   busy = value;
+  right
+    .querySelectorAll(".figure-labels input")
+    .forEach((el) => (el.disabled = value));
   document
     .querySelectorAll(".view-controls button,.view-controls select")
     .forEach((el) => (el.disabled = value));
@@ -194,7 +229,14 @@ function renderPrecise(reveal = false) {
         unit.targetStart,
         unit.targetEnd,
       );
-      if (r) targetRanges.push(r);
+      if (r) {
+        if (reveal) {
+          const fold =
+            r.startContainer.parentElement?.closest(".figure-labels");
+          if (fold) fold.open = true;
+        }
+        targetRanges.push(r);
+      }
     }
   }
   const supported = paint("reader-source", sourceRanges);
@@ -327,7 +369,11 @@ for (const pane of [left, right]) {
       const firstBlocks = (container) => {
         const result = new Map();
         for (const el of container.querySelectorAll("[data-block]"))
-          if (!result.has(el.dataset.block)) result.set(el.dataset.block, el);
+          if (!result.has(el.dataset.block)) {
+            const folded = el.closest(".figure-labels:not([open])");
+            if (!folded || el === folded.querySelector("[data-block]"))
+              result.set(el.dataset.block, folded ?? el);
+          }
         return result;
       };
       const source = firstBlocks(left),
@@ -788,6 +834,11 @@ $("#translate").onclick = async () => {
     return;
   }
   if (!segments.length) return;
+  const queue = translationQueue(segments, figures);
+  const skipped = segments.filter(
+    (s) => figures.get(s)?.include === false,
+  ).length;
+  const skipMessage = skipped ? " · " + t("跳过图内文字") + " " + skipped : "";
   if (
     currentDoc.activeParseId &&
     !confirm(
@@ -796,18 +847,19 @@ $("#translate").onclick = async () => {
         config.model +
         t(" 翻译全文中未完成的段落至 ") +
         language +
-        t("？"),
+        t("？") +
+        skipMessage,
     )
   )
     return;
   setBusy(true);
   controller = new AbortController();
   controller.settings = config;
-  let done = segments.filter(
+  let done = queue.filter(
     (s) => !s.partial && s.translation && (s.alignment?.length || s.literal),
   ).length;
   try {
-    for (const s of segments) {
+    for (const s of queue) {
       if (
         (!s.partial && s.translation && (s.alignment?.length || s.literal)) ||
         !s.text.trim()
@@ -816,7 +868,7 @@ $("#translate").onclick = async () => {
       const version = currentDoc.activeParseId;
       const result = await waitForTranslation(
         ++done,
-        segments.length,
+        queue.length,
         version
           ? "/v2/documents/" + currentDoc.id + "/translations"
           : "/documents/" + currentDoc.id + "/translate",
@@ -832,11 +884,11 @@ $("#translate").onclick = async () => {
       }
       const old = right.querySelector(`[data-block="${s.id}"]`);
       old.replaceWith(block(s, true));
-      $("#progress").textContent = `${done} / ${segments.length} 段已完成`;
+      $("#progress").textContent = `${done} / ${queue.length} 段已完成`;
       highlight(selected);
       applyAnnotations();
     }
-    status("全文翻译完成。选中原文，即可对照对应中文。");
+    status(t("全文翻译完成。选中原文，即可对照对应中文。") + skipMessage);
   } catch (e) {
     if (account.aborted) return;
     status(
@@ -1741,6 +1793,12 @@ async function openVersion(id, uploaded, request = new AbortController()) {
           right
             .querySelector('[data-block="' + s.id + '"]')
             .replaceWith(block(s, true));
+        }
+        for (const range of ranges) {
+          const fold = right
+            .querySelector('[data-block="' + range.segmentKey + '"]')
+            ?.closest(".figure-labels");
+          if (fold) fold.open = true;
         }
         highlight(
           ranges.map((r) => r.segmentKey),

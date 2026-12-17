@@ -1,6 +1,10 @@
 // Translate interface labels only. Never walk the document, Markdown, note bodies or private names.
 const words = Object.fromEntries(
-  `调用方式|Connection
+  `图内文字|Figure labels
+全文翻译默认跳过|Skipped by default
+全文翻译时包含这组文字|Include these labels in full translation
+跳过图内文字|Figure labels skipped
+调用方式|Connection
 服务器调用|Server
 浏览器直连 OpenAI|Direct from browser to OpenAI
 浏览器直连|Browser direct
