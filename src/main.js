@@ -68,6 +68,7 @@ let user = null,
 let segments = [],
   pdfTask = null,
   controller = null,
+  opening = null,
   busy = false,
   selected = [],
   activePane = left,
@@ -141,8 +142,8 @@ function setBusy(value) {
   $("#translate").disabled = value;
   $("#stop").hidden = !value;
   $("#export").disabled = value;
-  $("#pdf-example").disabled = value;
-  $("#library-open").disabled = value;
+  $("#pdf-example").disabled = value && !opening;
+  $("#library-open").disabled = value && !opening;
   $("#account").disabled = value;
   $("#show-notes").disabled = value;
   $("#show-translation").disabled = value;
@@ -605,7 +606,6 @@ $("#settings").onclick = async () => {
   if (!requireLogin()) return;
   try {
     await readConfig();
-    cache.clear();
     resetChecks();
     $("#api-base").value = config.baseUrl || "";
     $("#api-model").value = config.model || "";
@@ -686,7 +686,12 @@ async function waitForTranslation(index, total, route, body) {
     clearInterval(timer);
   }
 }
-$("#stop").onclick = () => controller?.abort();
+$("#stop").onclick = () => {
+  if (opening) {
+    cancelOpening();
+    status(t("已停止加载，可从文档库重新选择。"));
+  } else controller?.abort();
+};
 $("#translate").onclick = async () => {
   if (busy) return;
   const account = sessionScope.signal;
@@ -785,6 +790,7 @@ const sessionScope = accountSession(resetView);
 const { api } = sessionScope;
 const resetChecks = modelChecks(api);
 function resetView(next) {
+  cancelOpening();
   cache.clear();
   resetChecks();
   detachReader();
@@ -1071,6 +1077,10 @@ function drawLibrary() {
     button.append(badge, name, info);
     button.onclick = async () => {
       if (!canLeave()) return;
+      if (busy && !opening) {
+        $("#library-info").textContent = t("请先停止当前任务");
+        return;
+      }
       $("#library").close();
       document.dispatchEvent(new Event("rrc-open-document"));
       await loadDocument(d.id);
@@ -1098,16 +1108,55 @@ $("#my-library").onclick = () => showLibrary("mine");
 $("#public-library").onclick = () => showLibrary("public");
 $("#library-search").oninput = drawLibrary;
 $("#library-close").onclick = () => $("#library").close();
+// Only a pending, read-only navigation is replaceable. Never interrupt a write.
+function cancelOpening() {
+  if (!opening) return;
+  const pending = opening;
+  opening = null;
+  pending.abort();
+  if (readerSession === pending) {
+    detachReader();
+    const task = pdfTask;
+    pdfTask = null;
+    task?.destroy().catch(() => {});
+    currentDoc = null;
+    segments = [];
+    left.classList.remove("pdf");
+    left.replaceChildren();
+    right.replaceChildren();
+    $("#note-list").replaceChildren();
+    for (const id of [
+      "title",
+      "meta",
+      "progress",
+      "note-count",
+      "selection-hint",
+    ])
+      $("#" + id).textContent = "";
+  }
+  setBusy(false);
+}
 async function loadDocument(id) {
   const account = sessionScope.signal;
-  if (busy) return;
+  if (busy && !opening) {
+    status(t("请先停止当前任务"));
+    return;
+  }
+  cancelOpening();
+  const request = isolated && user ? new AbortController() : null;
+  opening = request;
   setBusy(true);
   status(t("正在打开文档与笔记…"));
   try {
-    if (isolated && user) {
+    if (request) {
       if (id.startsWith("example-"))
-        await api("/v2/examples/" + id, { method: "POST", body: {} });
-      return await openVersion(id);
+        await api("/v2/examples/" + id, {
+          method: "POST",
+          body: {},
+          signal: request.signal,
+        });
+      request.signal.throwIfAborted();
+      return await openVersion(id, null, request);
     }
     const data = await api("/documents/" + id);
     detachReader();
@@ -1149,10 +1198,11 @@ async function loadDocument(id) {
         : "公开示例可直接阅读；登录后可保存自己的笔记。",
     );
   } catch (e) {
-    if (account.aborted) return;
+    if (account.aborted || request?.signal.aborted) return;
     status(t(e.message));
   } finally {
-    if (!account.aborted) {
+    if (!account.aborted && opening === request) {
+      opening = null;
       setBusy(false);
       fitPDF();
     }
@@ -1426,7 +1476,8 @@ window.addEventListener("beforeunload", (e) => {
   }
 })();
 
-async function openVersion(id, uploaded) {
+async function openVersion(id, uploaded, request = new AbortController()) {
+  const { signal } = request;
   const account = sessionScope.signal;
   const path = "/v2/documents/" + id;
   const {
@@ -1435,7 +1486,9 @@ async function openVersion(id, uploaded) {
     translations,
     position,
     staleKeys,
-  } = await api(path);
+  } = await api(path, { signal });
+  signal.throwIfAborted();
+  account.throwIfAborted();
   const original = () =>
     cache.read(
       doc,
@@ -1457,8 +1510,7 @@ async function openVersion(id, uploaded) {
     );
   detachReader();
   currentDoc = null;
-  readerSession = new AbortController();
-  const signal = readerSession.signal;
+  readerSession = request;
   notes = [];
   quoteDraft = null;
   preciseSelection = [];
@@ -1467,11 +1519,17 @@ async function openVersion(id, uploaded) {
   applyAnnotations();
   $("#quote-note").hidden = $("#annotate").hidden = false;
   if (pdfTask) {
-    await pdfTask.destroy();
-    account.throwIfAborted();
+    const old = pdfTask;
     pdfTask = null;
+    await old.destroy();
+    signal.throwIfAborted();
   }
   if (doc.type === "pdf") {
+    $("#title").textContent = doc.name;
+    $("#meta").textContent = "PDF";
+    left.replaceChildren();
+    right.replaceChildren();
+    segments = [];
     const [file] = await Promise.all([original(), pdfEngine()]);
     signal.throwIfAborted();
     status(t("正在绘制阅读页…"));
@@ -1567,6 +1625,7 @@ async function openVersion(id, uploaded) {
     async translateSelection(ranges) {
       if (busy) return;
       await readConfig();
+      if (busy || signal.aborted) return;
       if (!config.configured) {
         $("#settings").click();
         return;

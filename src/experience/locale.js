@@ -1,6 +1,7 @@
 // Translate interface labels only. Never walk the document, Markdown, note bodies or private names.
 const words = Object.fromEntries(
-  `选区操作|Selection actions
+  `已停止加载，可从文档库重新选择。|Loading stopped. Choose another document from the library.
+选区操作|Selection actions
 下划线|Underline
 写想法|Write note
 翻译|Translate
