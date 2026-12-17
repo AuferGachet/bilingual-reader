@@ -250,9 +250,6 @@ export function workspace({
     },
     { signal },
   );
-  document.addEventListener("rrc-selected", () => body.classList.add("tools"), {
-    signal,
-  });
   document.addEventListener("rrc-device", layout, { signal });
   mobile.addEventListener("change", layout, { signal });
   document.addEventListener("rrc-edit", () => activate(2), { signal });

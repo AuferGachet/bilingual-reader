@@ -1,3 +1,4 @@
+import { selectionMenu } from "./experience/selection-menu.js";
 import { assistant } from "./experience/assistant.js";
 import {
   matchesMark,
@@ -893,6 +894,46 @@ export function studyPanel({
       page = context;
       languageLayer(context, document.querySelector(".view-controls"));
       layer = studyLayer(context);
+      selectionMenu({
+        ...context,
+        defaults,
+        status,
+        source: currentSource,
+        async mark(payload) {
+          if (saving) throw Error(t("正在保存，请稍后重试"));
+          saving = true;
+          try {
+            await api("/v2/study", {
+              method: "POST",
+              body: change("annotation", null, "save", payload),
+            });
+            context.signal.throwIfAborted();
+            try {
+              await refresh();
+            } catch {
+              return t("批注已保存，请刷新列表");
+            }
+            return !visible.checked || !matches({ ...payload, categories: [] })
+              ? t("批注已保存，当前显示设置已隐藏该标记")
+              : t("批注已保存");
+          } finally {
+            saving = false;
+          }
+        },
+        actions: {
+          写想法: (source) => open(change("note", null, "save", { source })),
+          翻译: (source) => context.reader.translateSelection(source.ranges),
+          "AI 解读": (source) => analyze({ selection: source }),
+          更多: (source, color) =>
+            open(
+              change("annotation", null, "save", {
+                source,
+                ...defaults,
+                color,
+              }),
+            ),
+        },
+      });
       context.signal.addEventListener("abort", () => {
         if (page === context) {
           page = null;

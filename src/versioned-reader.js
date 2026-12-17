@@ -437,6 +437,7 @@ export async function mountReader({
     await list();
   });
   button("返回阅读", () => reader.back());
+  reader.translateSelection = translateSelection;
   button("翻译选区", () => translateSelection(getSelection().ranges));
   if (reparse)
     button("重新解析", async () => {
