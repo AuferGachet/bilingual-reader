@@ -242,6 +242,10 @@ export function studyStore(data, dist) {
       save(path.join(dir(user), "api.json"), null);
       return;
     }
+    const cfg = modelConfig(user, v);
+    save(path.join(dir(user), "api.json"), encrypt(cfg));
+  }
+  function modelConfig(user, v) {
     let url;
     try {
       url = new URL(v.baseUrl);
@@ -264,14 +268,11 @@ export function studyStore(data, dist) {
     const apiKey = v.apiKey || old?.apiKey;
     if (typeof apiKey !== "string" || !apiKey.trim() || apiKey.length > 4096)
       fail(400, "请填写 API 密钥");
-    save(
-      path.join(dir(user), "api.json"),
-      encrypt({
-        baseUrl: url.href.replace(/\/$/, ""),
-        model: v.model.trim(),
-        apiKey: apiKey.trim(),
-      }),
-    );
+    return {
+      baseUrl: url.href.replace(/\/$/, ""),
+      model: v.model.trim(),
+      apiKey: apiKey.trim(),
+    };
   }
   return {
     get,
@@ -284,6 +285,7 @@ export function studyStore(data, dist) {
     translation,
     settings,
     configure,
+    modelConfig,
     publicDocs,
   };
 }

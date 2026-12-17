@@ -172,7 +172,8 @@
         <h2>配置你的学习助手。</h2>
         <p id="provider-status"></p>
         <p>
-          配置仅属于当前账号。密钥加密保存在服务器，不会返回网页。点击翻译或确认 AI 分析时，所选材料将发送至该服务。
+          配置仅属于当前账号。密钥加密保存在服务器，不会返回网页。点击翻译或确认
+          AI 分析时，所选材料将发送至该服务。
         </p>
         <label
           >API 基地址<input
@@ -193,9 +194,26 @@
             autocomplete="new-password"
             placeholder="已配置时留空可保留原密钥"
         /></label>
+        <section class="model-checks">
+          <div class="control-row">
+            <button type="button" data-check="text">测试连通性</button>
+            <button type="button" data-check="image">测试多模态</button>
+            <button type="button" id="cancel-check" hidden>取消测试</button>
+          </div>
+          <small
+            >使用当前填写的配置，仅发送固定文本或随机色块图。测试可能计费，不会保存配置。</small
+          >
+          <div role="status" id="check-results">
+            <p id="check-text"></p>
+            <p id="check-image"></p>
+          </div>
+        </section>
         <p id="api-error" role="alert"></p>
-        <button class="primary" type="submit">保存我的配置</button
-        ><button id="clear-api" type="button">清除配置</button>
+        <div class="control-row">
+          <button id="clear-api" type="button" class="text-action">
+            清除配置</button
+          ><button class="primary" type="submit">保存我的配置</button>
+        </div>
       </form>
     </dialog>
     <script type="module" src="/src/main.js"></script>

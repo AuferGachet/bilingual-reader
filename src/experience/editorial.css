@@ -1,4 +1,6 @@
 .rrc {
+  --control-h: 36px;
+  --control-gap: 8px;
   --outer: #171519;
   --bg: #242025;
   --surface: #302a30;
@@ -108,7 +110,7 @@
   border-radius: 4px;
   font: 13px/1.4 system-ui;
   padding: 7px 11px;
-  min-height: 36px;
+  min-height: var(--control-h);
   max-width: 100%;
 }
 .rrc input[type="checkbox"] {
@@ -126,9 +128,13 @@
 }
 .rrc button:hover:not(:disabled),
 .rrc button[aria-pressed="true"],
-.rrc button.primary,
-.rrc .upload,
 .rrc button.active {
+  background: var(--sel);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.rrc button.primary,
+.rrc .upload {
   background: var(--accent) !important;
   color: var(--on) !important;
 }
@@ -350,13 +356,6 @@
 }
 .rrc .study-panel fieldset {
   min-width: 0;
-}
-.rrc .study-panel fieldset > button:first-of-type {
-  position: sticky;
-  bottom: 0;
-  background: var(--accent);
-  color: var(--on);
-  z-index: 2;
 }
 .rrc .note-card {
   border: 0;
@@ -757,19 +756,6 @@
   touch-action: pan-y;
   overflow-x: hidden;
 }
-.rrc .edit-actions {
-  position: sticky;
-  bottom: 0;
-  display: flex;
-  gap: 6px;
-  background: var(--surface);
-  z-index: 3;
-  padding: 6px;
-}
-.rrc .edit-actions button:first-child {
-  background: var(--accent);
-  color: var(--on);
-}
 .rrc .phone-tool {
   display: none;
 }
@@ -994,5 +980,183 @@
     display: inline-flex;
     align-items: center;
     min-height: 44px;
+  }
+}
+
+/* Shared control rhythm */
+.rrc
+  :is(
+    .control-row,
+    .actions,
+    .header-actions,
+    .view-controls,
+    .knowledge .k-row,
+    .md-tools
+  ) {
+  align-items: center;
+  gap: var(--control-gap);
+}
+.rrc .control-row {
+  display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.rrc
+  :is(.control-row, .k-row, .actions, .md-tools, .view-controls)
+  > :is(button, select, input:not([type="checkbox"]), label) {
+  min-height: var(--control-h);
+  margin: 0;
+  box-sizing: border-box;
+}
+.rrc
+  :is(.control-row, .k-row, .actions, .md-tools, .view-controls)
+  > :is(button, label):not([hidden]) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.rrc label:has(> input[type="checkbox"]):not([hidden]) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  vertical-align: middle;
+}
+.rrc label input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+  flex: none;
+}
+.rrc .control-row button.text-action:not(:hover) {
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted);
+}
+.rrc .study-panel fieldset {
+  margin: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--control-gap);
+}
+.rrc .study-panel fieldset :is(label, textarea, input, select, button) {
+  margin: 0;
+}
+.rrc
+  .study-panel
+  fieldset
+  label:not(:has(input[type="checkbox"]))
+  > :is(input, select, textarea, .md-tools) {
+  margin-top: 4px;
+}
+.rrc .study-panel fieldset [hidden] {
+  display: none;
+}
+.rrc .study-panel fieldset textarea[name="body"],
+.rrc .note-preview {
+  min-height: clamp(150px, 24vh, 360px);
+  padding: 10px;
+}
+.rrc .note-preview {
+  line-height: 1.65;
+  border: 1px solid var(--rule);
+  background: var(--bg);
+}
+.rrc .note-preview > :first-child {
+  margin-top: 0;
+}
+.rrc .note-preview > :last-child {
+  margin-bottom: 0;
+}
+.rrc .editor-mode {
+  gap: 0;
+}
+.rrc .editor-mode button {
+  flex: 1;
+  border-radius: 0;
+}
+.rrc .editor-mode button:first-child {
+  border-radius: 5px 0 0 5px;
+}
+.rrc .editor-mode button:last-child {
+  border-radius: 0 5px 5px 0;
+}
+.rrc .editor-mode button[aria-pressed="true"] {
+  background: var(--sel);
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.rrc .edit-actions {
+  position: sticky;
+  bottom: 0;
+  background: var(--surface);
+  z-index: 3;
+  justify-content: flex-end;
+  padding: 6px 0;
+  border-top: 1px solid var(--rule);
+}
+.rrc .edit-actions label {
+  margin-right: auto !important;
+}
+.rrc .edit-actions button {
+  min-width: 4.5em;
+}
+.rrc dialog form {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.rrc dialog form > :is(label, p, h2) {
+  margin: 0;
+  line-height: 1.5;
+}
+.rrc dialog form > label > input {
+  margin-top: 5px;
+}
+.rrc dialog form > .control-row {
+  justify-content: space-between;
+}
+.rrc .model-checks {
+  display: grid;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--rule);
+}
+.rrc .model-checks button {
+  flex: 1 1 auto;
+}
+.rrc .model-checks small {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.rrc #check-results p {
+  margin: 0;
+  line-height: 1.6;
+  color: var(--ink);
+}
+.rrc :is(#check-results, #api-error):empty,
+.rrc #check-results:not(:has(p:not(:empty))) {
+  display: none;
+}
+.rrc #provider-status {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 760px) {
+  .rrc {
+    --control-h: 44px;
+    --control-gap: 6px;
+  }
+  .rrc #config {
+    padding: 20px;
+    max-height: 92dvh;
+  }
+  .rrc #api-form input,
+  .rrc .study-panel fieldset :is(textarea, input:not([type="checkbox"])) {
+    font-size: 16px;
+  }
+  .rrc .toolbar:has(#stop:not([hidden])) .doc-name {
+    display: none;
   }
 }

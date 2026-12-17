@@ -141,7 +141,7 @@ export function translationsFor({
     if (signal?.aborted) stale();
     const result = checkedAlignment(
       text,
-      await model(text, targetLanguage),
+      await model(text, targetLanguage, signal),
       range?.start ?? 0,
     );
     const ref = op.commit(() => {

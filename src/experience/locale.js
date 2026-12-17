@@ -1,6 +1,33 @@
 // Translate interface labels only. Never walk the document, Markdown, note bodies or private names.
 const words = Object.fromEntries(
-  `本机布局 · 不同步|Device layout · Local only
+  `测试连通性|Test connection
+测试多模态|Test vision
+取消测试|Cancel test
+正文模式|Editor mode
+使用当前填写的配置，仅发送固定文本或随机色块图。测试可能计费，不会保存配置。|Test these settings with a fixed message or a generated image. Charges may apply. No settings will be saved.
+文本连接成功|Text connection successful
+图片理解验证通过|Image recognition verified
+该接口或模型明确不支持图片输入。|This endpoint or model does not support image input.
+图片回答不匹配，暂无法确认图片理解能力。|Unexpected answer. Vision capability is unconfirmed.
+确认发送测试请求？|Send this test request?
+固定文本 Reply OK|Fixed text: Reply OK
+随机生成的四色图片和识别指令|Generated four-color image and recognition prompt
+服务商可能计费。不会发送文档或笔记。|Your provider may charge for this request. No documents or notes will be sent.
+正在测试|Testing
+正在翻译|Translating
+文本|Text
+图片|Image
+已取消测试|Test cancelled
+已保留完成的译文。再次点击翻译可重试。|Completed translations are kept. Click Translate again to retry.
+模型请求超时，请稍后重试。|Model request timed out. Please retry later.
+鉴权失败，请检查密钥和模型权限。|Authentication failed. Check your API key and permissions.
+找不到模型，请核对模型名称与权限。|Model not found. Check its name and access.
+找不到接口或模型，请检查基地址和模型名称。|Endpoint or model not found. Check the base URL and model.
+请求受限，请检查额度或稍后重试。|Rate limit or quota reached. Check your quota or retry later.
+无法解析 API 域名，请检查地址。|Cannot resolve the API host. Check the address.
+模型服务暂不可用，请稍后重试。|Provider unavailable. Retry later.
+模型服务拒绝请求，请核对接口格式与模型。|Request rejected. Check the API format and model.
+本机布局 · 不同步|Device layout · Local only
 偏好已变化，请刷新|Preferences changed. Refresh to continue.
 偏好已变化，请重新读取|Preferences changed. Reload first.
 恢复所选|Restore selected

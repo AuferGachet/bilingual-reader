@@ -5,7 +5,7 @@ import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { studyStore, fail } from "./store.mjs";
-import { modelTranslate } from "./model.mjs";
+import { modelTranslate, probeModel } from "./model.mjs";
 const root = path.dirname(fileURLToPath(import.meta.url));
 export function createServer(options = {}) {
   const env = options.env || process.env,
@@ -198,6 +198,38 @@ export function createServer(options = {}) {
         }
         if (!user) fail(401, "请先使用现有大厅账号登录");
         rate(user.id, 180);
+        if (route === "/reader/api/config/test" && req.method === "POST") {
+          if (expected !== user.id) fail(403, "请重新登录");
+          const v = await body(req);
+          if (
+            v?.confirm !== true ||
+            !["image", "text"].includes(v.kind) ||
+            Object.keys(v).some(
+              (k) =>
+                !["baseUrl", "model", "apiKey", "confirm", "kind"].includes(k),
+            )
+          )
+            fail(400, "请确认测试配置。");
+          rate("probe:" + user.id, 12);
+          if (inflight >= 3) fail(429, "模型请求较多");
+          const config = store.modelConfig(user, v);
+          const abort = new AbortController();
+          res.once("close", () => abort.abort());
+          inflight++;
+          try {
+            return json(
+              200,
+              await probeModel(
+                config,
+                v.kind,
+                AbortSignal.any([abort.signal, AbortSignal.timeout(30000)]),
+                options.probe,
+              ),
+            );
+          } finally {
+            inflight--;
+          }
+        }
         if (options.reader && route.startsWith("/reader/api/v2/")) {
           if (route.startsWith("/reader/api/v2/ai/")) {
             if (req.method !== "POST" || expected !== user.id)
@@ -243,13 +275,13 @@ export function createServer(options = {}) {
             res,
             json,
             body,
-            model: async (text, language) => {
+            model: async (text, language, signal) => {
               const config = store.settings(user);
               if (!config) fail(503, "请先配置自己的模型");
               if (inflight >= 3) fail(429, "翻译请求较多");
               inflight++;
               try {
-                return await translate(config, text, language);
+                return await translate(config, text, language, signal);
               } finally {
                 inflight--;
               }
