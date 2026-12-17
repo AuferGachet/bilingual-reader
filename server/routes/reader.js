@@ -187,7 +187,7 @@ export async function readerRoute({
       if (method === "POST") {
         const abort = new AbortController();
         res.once("close", () => abort.abort());
-        const v = await read();
+        const v = await read(1024 * 1024);
         for (const k of ["parseId", "segmentKey", "sourceHash"])
           if (typeof v[k] !== "string") fail(400, "缺少翻译来源");
         return ok(await repo.translate(id, v, model, abort.signal));

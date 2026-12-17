@@ -1,3 +1,10 @@
+import {
+  OPENAI,
+  resetDirect,
+  setDirect,
+  directInfo,
+  browserCompletion,
+} from "./browser-model.js";
 import { modelChecks } from "./model-checks.js";
 import { noteMarkdown } from "./experience/note-markdown.js";
 import { safetyPanel } from "./safety.js";
@@ -594,23 +601,58 @@ async function openPDF(file, parse, position, account = sessionScope.signal) {
   drawTranslations();
   left.scrollTop = right.scrollTop = 0;
 }
+let savedConfig;
+const mode = $("#api-mode");
+const isDirect = () => mode.value === "browser";
 async function readConfig() {
-  config = await api("/config");
-  $("#provider-status").textContent = config.configured
-    ? `已保存个人配置 · ${config.model}`
-    : "尚未配置个人模型。保存后可使用全文翻译。";
+  savedConfig = await api("/config");
+  config = directInfo() ?? savedConfig;
   return config;
 }
+function renderMode() {
+  resetChecks();
+  const browser = isDirect(),
+    local = directInfo();
+  $("#browser-hint").hidden = !browser;
+  $("#server-hint").hidden = browser;
+  $("#provider-status").textContent = browser
+    ? local?.configured
+      ? t("本页已启用直连") + " · " + local.model
+      : t("请重新输入本页直连密钥")
+    : savedConfig.configured
+      ? t("已保存个人配置") + " · " + savedConfig.model
+      : t("尚未配置个人模型。保存后可使用全文翻译。");
+  $("#api-base").readOnly = browser;
+  $("#api-base").value = browser ? OPENAI : savedConfig.baseUrl || "";
+  $("#api-model").value = (browser && local?.model) || savedConfig.model || "";
+  $("#api-key").value = "";
+  $("#api-key").placeholder = t(
+    browser && !local?.configured
+      ? "请输入本页专用密钥"
+      : "已配置时留空可保留原密钥",
+  );
+  $("#api-error").textContent = "";
+  $("#api-form [type=submit]").textContent = t(
+    browser ? "仅在本页启用" : "保存我的配置",
+  );
+  $("#clear-api").textContent = t(browser ? "关闭直连" : "清除配置");
+}
+mode.onchange = renderMode;
+$("#config").addEventListener("close", () => {
+  $("#api-key").value = "";
+});
+window.addEventListener("pagehide", () => {
+  $("#api-key").value = "";
+  resetChecks();
+  resetDirect(user?.id);
+});
 $("#settings").onclick = async () => {
   const account = sessionScope.signal;
   if (!requireLogin()) return;
   try {
-    await readConfig();
-    resetChecks();
-    $("#api-base").value = config.baseUrl || "";
-    $("#api-model").value = config.model || "";
-    $("#api-key").value = "";
-    $("#api-error").textContent = "";
+    savedConfig = await api("/config");
+    mode.value = directInfo() ? "browser" : "server";
+    renderMode();
     $("#config").showModal();
   } catch (e) {
     if (account.aborted) return;
@@ -624,6 +666,16 @@ $("#api-form").onsubmit = async (e) => {
   const button = e.submitter;
   button.disabled = true;
   try {
+    if (isDirect()) {
+      await api("/config");
+      account.throwIfAborted();
+      if (!isDirect() || !$("#config").open) return;
+      setDirect($("#api-model").value, $("#api-key").value);
+      $("#api-key").value = "";
+      $("#config").close();
+      status(t("本页已启用直连"));
+      return;
+    }
     await api("/config", {
       method: "POST",
       body: {
@@ -632,6 +684,8 @@ $("#api-form").onsubmit = async (e) => {
         apiKey: $("#api-key").value,
       },
     });
+    account.throwIfAborted();
+    setDirect(null);
     $("#api-key").value = "";
     await readConfig();
     $("#config").close();
@@ -646,6 +700,13 @@ $("#api-form").onsubmit = async (e) => {
 $("#clear-api").onclick = async () => {
   const account = sessionScope.signal;
   try {
+    if (isDirect()) {
+      setDirect(null);
+      $("#api-key").value = "";
+      $("#config").close();
+      status(t("直连已关闭，已切回服务器模式。"));
+      return;
+    }
     await api("/config", { method: "POST", body: { clear: true } });
     $("#api-key").value = "";
     $("#config").close();
@@ -674,10 +735,20 @@ async function waitForTranslation(index, total, route, body) {
   update();
   const timer = setInterval(update, 1000);
   try {
+    const signal = AbortSignal.any([op.signal, AbortSignal.timeout(100000)]);
+    if (!op.settings.browser)
+      return await api(route, { method: "POST", body, signal });
+    if (!route.startsWith("/v2/")) throw Error("请重新打开文档");
+    const model = op.settings.model;
+    const request = { ...body, browser: true };
+    const plan = await api(route, { method: "POST", body: request, signal });
+    if (!plan.browser) return plan;
+    const reply = await browserCompletion(model, plan.messages, signal);
+    if (reply.partial) throw Error("模型未返回完整的短句对齐译文，请重试。");
     return await api(route, {
       method: "POST",
-      signal: AbortSignal.any([op.signal, AbortSignal.timeout(100000)]),
-      body,
+      body: { ...request, browserResult: reply.content },
+      signal,
     });
   } catch (e) {
     if (e.name === "TimeoutError") throw Error("模型请求超时，请稍后重试。");
@@ -717,6 +788,7 @@ $("#translate").onclick = async () => {
     currentDoc.activeParseId &&
     !confirm(
       t("使用 ") +
+        (config.browser ? "OpenAI · " + t("浏览器直连") + " · " : "") +
         config.model +
         t(" 翻译全文中未完成的段落至 ") +
         language +
@@ -726,6 +798,7 @@ $("#translate").onclick = async () => {
     return;
   setBusy(true);
   controller = new AbortController();
+  controller.settings = config;
   let done = segments.filter(
     (s) => !s.partial && s.translation && (s.alignment?.length || s.literal),
   ).length;
@@ -791,6 +864,8 @@ const { api } = sessionScope;
 const resetChecks = modelChecks(api);
 function resetView(next) {
   cancelOpening();
+  resetDirect(next?.id);
+  savedConfig = null;
   cache.clear();
   resetChecks();
   detachReader();
@@ -1636,6 +1711,7 @@ async function openVersion(id, uploaded, request = new AbortController()) {
           t("只将所选 ") +
             ranges.length +
             t(" 段文字发送给 ") +
+            (config.browser ? "OpenAI · " + t("浏览器直连") + " · " : "") +
             config.model +
             t(" 翻译至 ") +
             language +
@@ -1645,6 +1721,7 @@ async function openVersion(id, uploaded, request = new AbortController()) {
         return;
       setBusy(true);
       controller = new AbortController();
+      controller.settings = config;
       try {
         let done = 0;
         for (const range of ranges) {

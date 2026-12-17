@@ -172,7 +172,14 @@ export function assistantService(provider = completion, ttl = 30 * 60 * 1000) {
       return db.write("analysis", { ...x, action: "delete" });
     }
     if (action === "prepare") {
-      const config = configuration(),
+      const browser =
+        x.browserModel === undefined
+          ? null
+          : {
+              baseUrl: "https://api.openai.com/v1",
+              model: field(x.browserModel, 150, true),
+            };
+      const config = browser ?? configuration(),
         mode = field(x.mode, 24);
       if (mode !== "test" && !Object.hasOwn(modes, mode))
         fail(400, "请选择任务");
@@ -243,12 +250,14 @@ export function assistantService(provider = completion, ttl = 30 * 60 * 1000) {
       const t = create("task", {
         scope,
         messages,
+        browser,
         configHash: hash(config),
         draft: { mode, question, instructions, framework, model, sources },
       });
       state(t, "pending");
       return {
         taskId: t.id,
+        ...(browser ? { browser: true } : {}),
         model,
         messages,
         sources,
@@ -256,12 +265,19 @@ export function assistantService(provider = completion, ttl = 30 * 60 * 1000) {
         expires: t.expires,
       };
     }
-    if (action === "run") {
+    if (action === "run" || action === "browser-result") {
       requireConfirm(x);
       const t = find(x.taskId, "task");
-      if (t.status !== "pending") fail(409, "此请求已处理，请检查任务状态");
+      const finishing = action === "browser-result";
+      if (
+        Boolean(t.browser) !== (x.browser === true) ||
+        (finishing && !t.browser)
+      )
+        stale();
+      if (t.status !== (finishing ? "requesting" : "pending"))
+        fail(409, "此请求已处理，请检查任务状态");
       const validate = () => {
-        const config = configuration();
+        const config = t.browser ?? configuration();
         if (hash(config) !== t.configHash) stale();
         const materials = t.draft.sources.map((s) => db.material(s));
         if (materials.some((m, i) => m.version !== t.draft.sources[i].version))
@@ -271,15 +287,21 @@ export function assistantService(provider = completion, ttl = 30 * 60 * 1000) {
       const control = (t.controller = new AbortController());
       try {
         const { config } = validate();
-        state(t, "requesting");
-        const response = await provider(
-          config,
-          t.messages,
-          AbortSignal.any([control.signal, AbortSignal.timeout(95000)]),
-          () => {
-            if (t.status === "requesting") state(t, "generating");
-          },
-        );
+        if (!finishing) state(t, "requesting");
+        if (t.browser && !finishing) return { browser: true };
+        const response = finishing
+          ? {
+              content: field(x.content, 200000, true),
+              partial: x.partial === true,
+            }
+          : await provider(
+              config,
+              t.messages,
+              AbortSignal.any([control.signal, AbortSignal.timeout(95000)]),
+              () => {
+                if (t.status === "requesting") state(t, "generating");
+              },
+            );
         if (
           control.signal.aborted ||
           !tasks.has(t.id) ||

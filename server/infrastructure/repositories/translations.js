@@ -1,3 +1,4 @@
+import { parseTranslation, translationMessages } from "../../../model.mjs";
 import { randomUUID } from "node:crypto";
 import { alignedResult, sourceUnits } from "../../../alignment.mjs";
 import { alignmentSpecVersion } from "../../../src/snapshot.js";
@@ -66,7 +67,23 @@ export function translationsFor({
       input.alignmentSpecVersion !== alignmentSpecVersion
     )
       fail(400, "目标语言或对齐版本无效");
-    const op = operation("translate", id, input);
+    const { browserResult, ...request } = input;
+    const direct = request.browser === true;
+    if (
+      browserResult !== undefined &&
+      (!direct ||
+        typeof browserResult !== "string" ||
+        browserResult.length > 200000)
+    )
+      fail(400, "翻译响应无效");
+    // Bind both browser phases to this document revision, including trash/restore.
+    const op = operation(
+      "translate",
+      id,
+      direct
+        ? { ...request, documentRevision: active(id, parseId).revision }
+        : request,
+    );
     const cached = (ref) =>
       JSON.parse(
         get("SELECT body FROM translations WHERE owner=? AND id=?", ref.id)
@@ -95,13 +112,20 @@ export function translationsFor({
       if (!text.trim() || text.length > 16000) fail(400, "空段落或文字过长");
       const scope = range ? range.start + ":" + range.end : "all";
       const params = [id, parseId, segmentKey, targetLanguage, scope];
-      if (
-        get(
-          "SELECT 1 FROM translation_tasks WHERE owner=? AND operation=?",
-          op.op,
-        )
-      )
-        fail(409, "任务已提交，请使用新操作重试");
+      const reserved = get(
+        "SELECT generation FROM translation_tasks WHERE owner=? AND operation=?",
+        op.op,
+      );
+      if (browserResult !== undefined) {
+        if (!reserved) stale();
+        return {
+          generation: reserved.generation,
+          params,
+          text,
+          documentRevision,
+        };
+      }
+      if (reserved) fail(409, "任务已提交，请使用新操作重试");
       if (!input.refresh) {
         const existing = get(
           "SELECT * FROM translations WHERE " +
@@ -139,9 +163,16 @@ export function translationsFor({
     // Never hold the SQLite writer lock over a model call.
     const { params, text, generation } = task;
     if (signal?.aborted) stale();
+    if (direct && browserResult === undefined)
+      return {
+        browser: true,
+        messages: translationMessages(text, targetLanguage),
+      };
     const result = checkedAlignment(
       text,
-      await model(text, targetLanguage, signal),
+      direct
+        ? parseTranslation(text, browserResult)
+        : await model(text, targetLanguage, signal),
       range?.start ?? 0,
     );
     const ref = op.commit(() => {
