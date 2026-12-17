@@ -59,6 +59,14 @@ export function languageLayer({ left, parse, signal }, host) {
       CSS.highlights.set(kind, high);
     }
   }
+  left.addEventListener(
+    "pdf-rendered",
+    () => {
+      cache = null;
+      if (Object.values(flags).some(Boolean)) draw();
+    },
+    { signal },
+  );
   for (const kind of ["noun", "verb"]) {
     const label = document.createElement("label"),
       input = document.createElement("input");

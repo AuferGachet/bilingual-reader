@@ -1,3 +1,21 @@
+/* Keep the session-dependent layout out of the first paint. */
+html[data-starting] {
+  background: #242025;
+  color: #f0bfd5;
+}
+html[data-starting] body > :not(noscript) {
+  visibility: hidden;
+}
+html[data-starting] body::before {
+  content: "rrc.";
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font:
+    italic bold 48px Georgia,
+    serif;
+}
 .rrc {
   --control-h: 36px;
   --control-gap: 8px;

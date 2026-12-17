@@ -32,19 +32,27 @@ import {
 import { demo, demoZh } from "./examples.js";
 import { marked } from "marked";
 import DOMPurify from "dompurify";
-import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
+import { originalCache, pdfWindow } from "./pdf-window.js";
 import worker from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
 import { markdownSegments, pdfSegments, mappedScroll } from "./segments.js";
-pdfjs.GlobalWorkerOptions.workerSrc = worker;
+const cache = originalCache();
+async function pdfEngine() {
+  const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  pdfjs.GlobalWorkerOptions.workerSrc = worker;
+  return pdfjs;
+}
+let windowedPDF = null;
 const $ = (s) => document.querySelector(s),
   left = $("#original"),
   right = $("#translated");
-let study = null,
+let startSpace = null,
+  study = null,
   safety = null;
 let isolated = false,
   readerSession = null,
   language = "zh-CN";
 function detachReader() {
+  windowedPDF = null;
   readerSession?.abort();
   readerSession = null;
   $("#quote-note").hidden = $("#annotate").hidden = false;
@@ -215,7 +223,7 @@ function captureSelection() {
 left.addEventListener("mouseup", captureSelection);
 left.addEventListener("touchend", () => setTimeout(captureSelection, 80));
 for (const pane of [left, right]) {
-  pane.addEventListener("click", (e) => {
+  pane.addEventListener("click", async (e) => {
     if (!getSelection()?.isCollapsed) return;
     const line = lineAt(pane, e);
     if (!line) return;
@@ -230,6 +238,16 @@ for (const pane of [left, right]) {
       highlight([line.id], true);
     } else {
       if (!seg.alignment?.length) return;
+      if (windowedPDF) {
+        try {
+          await windowedPDF.prepare({
+            resolutionState: "exact",
+            ranges: [{ segmentKey: seg.id }],
+          });
+        } catch {
+          return;
+        }
+      }
       const reverse = seg.alignment.map((u) => ({
         sourceStart: u.targetStart,
         sourceEnd: u.targetEnd,
@@ -291,9 +309,27 @@ for (const pane of [left, right]) {
         el.getBoundingClientRect().top -
         container.getBoundingClientRect().top +
         container.scrollTop;
+      const firstBlocks = (container) => {
+        const result = new Map();
+        for (const el of container.querySelectorAll("[data-block]"))
+          if (!result.has(el.dataset.block)) result.set(el.dataset.block, el);
+        return result;
+      };
+      const source = firstBlocks(left),
+        translated = firstBlocks(right);
+      const pages = new Map(
+        [...left.querySelectorAll(".pdf-page")].map((el) => [
+          Number(el.dataset.page),
+          el,
+        ]),
+      );
+      let prior;
       for (const s of segments) {
-        const a = pane.querySelector(`[data-block="${s.id}"]`),
-          b = target.querySelector(`[data-block="${s.id}"]`);
+        const block = source.get(s.id);
+        const origin = block ?? (prior !== s.page ? pages.get(s.page) : null);
+        prior = s.page;
+        const other = translated.get(s.id);
+        const [a, b] = pane === left ? [origin, other] : [other, origin];
         if (a && b) {
           from.push(top(a, pane));
           to.push(top(b, target));
@@ -354,7 +390,11 @@ $("#file").addEventListener("change", async (e) => {
     account.throwIfAborted();
     status(t("正在保存到你的文档库…"));
     if (isolated) {
-      const snapshot = await parseFile(file, file.name, pdfjs);
+      const snapshot = await parseFile(
+        file,
+        file.name,
+        /\.pdf$/i.test(file.name) ? await pdfEngine() : null,
+      );
       account.throwIfAborted();
       const result = await api("/v2/documents", {
         method: "POST",
@@ -365,7 +405,7 @@ $("#file").addEventListener("change", async (e) => {
           snapshot,
         },
       });
-      await openVersion(result.id);
+      await openVersion(result.id, file);
       return;
     }
     const result = await api("/documents", {
@@ -408,8 +448,8 @@ async function renderFile(file, name) {
   $("#title").textContent = name;
   $("#progress").textContent = "段落对齐 · 双向联动";
 }
-async function openPDF(file, parse) {
-  const account = sessionScope.signal;
+async function openPDF(file, parse, position, account = sessionScope.signal) {
+  const pdfjs = await pdfEngine();
   const data = new Uint8Array(await file.arrayBuffer());
   account.throwIfAborted();
   pdfTask = pdfjs.getDocument({ data, isEvalSupported: false });
@@ -423,6 +463,100 @@ async function openPDF(file, parse) {
   left.replaceChildren();
   right.replaceChildren();
   left.classList.add("pdf");
+
+  async function draw({ page, viewport, inner, groups }, existing) {
+    const canvas = document.createElement("canvas"),
+      ratio = Math.min(devicePixelRatio || 1, 2);
+    canvas.width = Math.floor(viewport.width * ratio);
+    canvas.height = Math.floor(viewport.height * ratio);
+    canvas.style.height = viewport.height + "px";
+    await page.render({
+      canvasContext: canvas.getContext("2d"),
+      viewport,
+      transform: ratio === 1 ? null : [ratio, 0, 0, ratio, 0, 0],
+    }).promise;
+    account.throwIfAborted();
+
+    inner.prepend(canvas);
+    if (inner.querySelector(".textLayer")) return;
+    try {
+      const content = existing ?? (await page.getTextContent());
+      account.throwIfAborted();
+      if (parse) {
+        // Reuse stored groups and offsets. Only verify the rendered text layer.
+        const mapped = groups.flatMap((g) => g.mapping);
+        const verified =
+          parse.parserVersion === pdfjs.version &&
+          pdf.numPages === parse.pageCount &&
+          mapped.length ===
+            content.items.filter((item) => item.str?.length).length &&
+          mapped.every((m) => {
+            const item = content.items[m.index];
+            return (
+              item?.str === m.str &&
+              item.dir === m.dir &&
+              item.width === m.width &&
+              item.height === m.height &&
+              !!item.hasEOL === m.hasEOL &&
+              item.transform.every((value, i) => value === m.transform[i])
+            );
+          });
+        for (const g of groups) {
+          g.reliable = g.reliable && verified;
+          g.indices = verified ? g.mapping.map((m) => m.index) : [];
+        }
+      }
+      const layer = document.createElement("div");
+      layer.className = "textLayer";
+      const textLayer = new pdfjs.TextLayer({
+        textContentSource: content,
+        container: layer,
+        viewport,
+      });
+      await textLayer.render();
+      account.throwIfAborted();
+      const indices = content.items
+        .map((v, i) => (typeof v.str === "string" ? i : null))
+        .filter((v) => v !== null);
+      textLayer.textDivs.forEach((div, i) => {
+        const group = groups.find((g) => g.indices.includes(indices[i]));
+        if (group) {
+          div.dataset.block = group.id;
+          if (parse) {
+            const j = group.indices.indexOf(indices[i]),
+              m = group.mapping[j],
+              next = group.mapping[j + 1];
+            if (div.textContent !== m.str) group.reliable = false;
+            if (next)
+              div.append(
+                document.createTextNode(group.text.slice(m.end, next.start)),
+              );
+          }
+        }
+      });
+
+      inner.append(layer);
+    } catch (e) {
+      canvas.remove();
+      throw e;
+    }
+  }
+  if (parse) {
+    segments = parse.segments;
+    left.scrollTop = right.scrollTop = 0;
+    const view = await pdfWindow({
+      pdf,
+      parse,
+      left,
+      signal: account,
+      position,
+      draw,
+      onError: () => status(t("页面加载失败，请重新打开文档。")),
+    });
+    account.throwIfAborted();
+    windowedPDF = view;
+    return;
+  }
   for (let n = 1; n <= pdf.numPages; n++) {
     status(`正在解析 PDF ${n} / ${pdf.numPages} 页…`);
     const page = await pdf.getPage(n),
@@ -431,33 +565,8 @@ async function openPDF(file, parse) {
       viewport = page.getViewport({ scale: width / base.width });
     const content = await page.getTextContent();
     account.throwIfAborted();
-    const groups = parse
-      ? parse.segments.filter((s) => s.page === n)
-      : pdfSegments(content.items, n);
-    if (parse) {
-      // Reuse stored groups and offsets. Only verify the rendered text layer.
-      const mapped = groups.flatMap((g) => g.mapping);
-      const verified =
-        parse.parserVersion === pdfjs.version &&
-        pdf.numPages === parse.pageCount &&
-        mapped.length ===
-          content.items.filter((item) => item.str?.length).length &&
-        mapped.every((m) => {
-          const item = content.items[m.index];
-          return (
-            item?.str === m.str &&
-            item.dir === m.dir &&
-            item.width === m.width &&
-            item.height === m.height &&
-            !!item.hasEOL === m.hasEOL &&
-            item.transform.every((value, i) => value === m.transform[i])
-          );
-        });
-      for (const g of groups) {
-        g.reliable = g.reliable && verified;
-        g.indices = verified ? g.mapping.map((m) => m.index) : [];
-      }
-    }
+
+    const groups = pdfSegments(content.items, n);
     segments.push(...groups);
     const wrap = document.createElement("div");
     wrap.className = "pdf-page";
@@ -466,54 +575,17 @@ async function openPDF(file, parse) {
     wrap.style.setProperty("--scale-factor", viewport.scale);
     wrap.style.setProperty("--total-scale-factor", viewport.scale);
     wrap.dataset.page = n;
-    const canvas = document.createElement("canvas"),
-      ratio = Math.min(devicePixelRatio || 1, 2);
-    canvas.width = Math.floor(viewport.width * ratio);
-    canvas.height = Math.floor(viewport.height * ratio);
-    canvas.style.height = viewport.height + "px";
-    const layer = document.createElement("div");
-    layer.className = "textLayer";
     const inner = document.createElement("div");
     inner.className = "pdf-inner";
     inner.style.width = viewport.width + "px";
     inner.style.height = viewport.height + "px";
-    inner.append(canvas, layer);
+
     wrap.append(inner);
     wrap.dataset.width = viewport.width;
     wrap.dataset.height = viewport.height;
     left.append(wrap);
-    await page.render({
-      canvasContext: canvas.getContext("2d"),
-      viewport,
-      transform: ratio === 1 ? null : [ratio, 0, 0, ratio, 0, 0],
-    }).promise;
-    account.throwIfAborted();
-    const textLayer = new pdfjs.TextLayer({
-      textContentSource: content,
-      container: layer,
-      viewport,
-    });
-    await textLayer.render();
-    account.throwIfAborted();
-    const indices = content.items
-      .map((v, i) => (typeof v.str === "string" ? i : null))
-      .filter((v) => v !== null);
-    textLayer.textDivs.forEach((div, i) => {
-      const group = groups.find((g) => g.indices.includes(indices[i]));
-      if (group) {
-        div.dataset.block = group.id;
-        if (parse) {
-          const j = group.indices.indexOf(indices[i]),
-            m = group.mapping[j],
-            next = group.mapping[j + 1];
-          if (div.textContent !== m.str) group.reliable = false;
-          if (next)
-            div.append(
-              document.createTextNode(group.text.slice(m.end, next.start)),
-            );
-        }
-      }
-    });
+
+    await draw({ page, viewport, inner, groups }, content);
   }
   drawTranslations();
   left.scrollTop = right.scrollTop = 0;
@@ -530,6 +602,7 @@ $("#settings").onclick = async () => {
   if (!requireLogin()) return;
   try {
     await readConfig();
+    cache.clear();
     resetChecks();
     $("#api-base").value = config.baseUrl || "";
     $("#api-model").value = config.model || "";
@@ -709,6 +782,7 @@ const sessionScope = accountSession(resetView);
 const { api } = sessionScope;
 const resetChecks = modelChecks(api);
 function resetView(next) {
+  cache.clear();
   resetChecks();
   detachReader();
   controller?.abort();
@@ -716,6 +790,7 @@ function resetView(next) {
   pdfTask?.destroy().catch(() => {});
   pdfTask = null;
   user = next;
+  startSpace = null;
   study = null;
   safety = null;
   currentDoc = quoteDraft = editorAnchor = null;
@@ -809,7 +884,16 @@ function resetView(next) {
       },
       navigate: loadDocument,
     });
-    workspace({
+    startSpace = workspace({
+      resumeDocument: () => !currentDoc && loadDocument(lastDocument()),
+      resumeTitle: async () => {
+        const id = lastDocument();
+        if (id === "example-md") return "阅读，从好奇开始.md";
+        const data = await api(
+          id.startsWith("example-") ? "/public" : "/v2/documents",
+        );
+        return data.documents.find((d) => d.id === id)?.name ?? "";
+      },
       signal: sessionScope.signal,
       study,
       safety,
@@ -819,6 +903,9 @@ function resetView(next) {
     });
   }
   status(user ? "" : "已清除本地阅读视图，请重新登录。");
+}
+function startHome() {
+  return startSpace ? startSpace() : loadDocument(lastDocument());
 }
 function lastDocument() {
   try {
@@ -846,7 +933,7 @@ async function checkIdentity() {
       sessionScope.reset(next);
       if (next) {
         $("#login").close();
-        await loadDocument(lastDocument());
+        await startHome();
       }
     }
   } catch (e) {
@@ -907,9 +994,9 @@ $("#login-form").onsubmit = async (e) => {
     sessionScope.reset((await api("/session")).user);
     const { signal } = sessionScope;
     $("#login").close();
-    await loadDocument(lastDocument());
+    await startHome();
     if (signal.aborted || !user) return;
-    await showLibrary("mine");
+    if (!startSpace) await showLibrary("mine");
   } catch (e) {
     $("#login-error").textContent = t(e.message);
   } finally {
@@ -982,6 +1069,7 @@ function drawLibrary() {
     button.onclick = async () => {
       if (!canLeave()) return;
       $("#library").close();
+      document.dispatchEvent(new Event("rrc-open-document"));
       await loadDocument(d.id);
     };
     if (safety && libraryMode === "mine" && !d.public) {
@@ -1326,14 +1414,16 @@ window.addEventListener("beforeunload", (e) => {
       !new URLSearchParams(location.search).has("legacy");
     initialized = true;
     if (session.user) sessionScope.reset(session.user);
-    await loadDocument(lastDocument());
+    await startHome();
   } catch (e) {
     status(t(e.message));
     renderNotes();
+  } finally {
+    document.documentElement.removeAttribute("data-starting");
   }
 })();
 
-async function openVersion(id) {
+async function openVersion(id, uploaded) {
   const account = sessionScope.signal;
   const path = "/v2/documents/" + id;
   const {
@@ -1343,13 +1433,25 @@ async function openVersion(id) {
     position,
     staleKeys,
   } = await api(path);
-  const original = async () => {
-    const file = await api(path + "/file", { signal }, true);
-    const digest = await hash(await file.arrayBuffer());
-    signal.throwIfAborted();
-    if (digest !== doc.sha256) throw Error(t("原件版本不一致"));
-    return file;
-  };
+  const original = () =>
+    cache.read(
+      doc,
+      () => {
+        if (uploaded) return uploaded;
+        status(t("正在下载原件…"));
+        let last = 0;
+        return api(path + "/file", { signal }, (bytes) => {
+          if (!doc.bytes) return;
+          const percent = Math.min(100, Math.floor((100 * bytes) / doc.bytes));
+          if (percent > last) {
+            last = percent;
+            status(t("正在下载原件…") + " " + percent + "%");
+          }
+        });
+      },
+      hash,
+      signal,
+    );
   detachReader();
   currentDoc = null;
   readerSession = new AbortController();
@@ -1366,8 +1468,12 @@ async function openVersion(id) {
     account.throwIfAborted();
     pdfTask = null;
   }
-  if (doc.type === "pdf") await openPDF(await original(), parse);
-  else {
+  if (doc.type === "pdf") {
+    const [file] = await Promise.all([original(), pdfEngine()]);
+    signal.throwIfAborted();
+    status(t("正在绘制阅读页…"));
+    await openPDF(file, parse, position, signal);
+  } else {
     left.classList.remove("pdf");
     paint("reader-source", []);
     segments = parse.segments;
@@ -1435,7 +1541,11 @@ async function openVersion(id) {
           if (busy) return;
           setBusy(true);
           try {
-            const snapshot = await parseFile(await original(), doc.name, pdfjs);
+            const snapshot = await parseFile(
+              await original(),
+              doc.name,
+              doc.type === "pdf" ? await pdfEngine() : null,
+            );
             await api(path + "/parse-versions", {
               signal,
               method: "POST",
@@ -1508,6 +1618,20 @@ async function openVersion(id) {
     },
   });
   signal.throwIfAborted();
+  if (windowedPDF) {
+    const view = windowedPDF;
+    const preview = reader.preview;
+    reader.preview = async (target) => {
+      try {
+        await view.prepare(target);
+        signal.throwIfAborted();
+        preview(target);
+      } catch (e) {
+        if (!signal.aborted) status(t("页面加载失败，请重新打开文档。"));
+      }
+    };
+    view.observe();
+  }
   await study.attach({
     id,
     left,
