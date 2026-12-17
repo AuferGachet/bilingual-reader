@@ -1,3 +1,4 @@
+import { modelChecks } from "./model-checks.js";
 import { noteMarkdown } from "./experience/note-markdown.js";
 import { safetyPanel } from "./safety.js";
 import "./safety.css";
@@ -529,6 +530,7 @@ $("#settings").onclick = async () => {
   if (!requireLogin()) return;
   try {
     await readConfig();
+    resetChecks();
     $("#api-base").value = config.baseUrl || "";
     $("#api-model").value = config.model || "";
     $("#api-key").value = "";
@@ -577,8 +579,40 @@ $("#clear-api").onclick = async () => {
     $("#api-error").textContent = t(e.message);
   }
 };
+async function waitForTranslation(index, total, route, body) {
+  const op = controller;
+  const start = performance.now();
+  function update() {
+    if (op === controller)
+      status(
+        t("正在翻译") +
+          " " +
+          index +
+          " / " +
+          total +
+          " · " +
+          Math.floor((performance.now() - start) / 1000) +
+          " s",
+      );
+  }
+  update();
+  const timer = setInterval(update, 1000);
+  try {
+    return await api(route, {
+      method: "POST",
+      signal: AbortSignal.any([op.signal, AbortSignal.timeout(100000)]),
+      body,
+    });
+  } catch (e) {
+    if (e.name === "TimeoutError") throw Error("模型请求超时，请稍后重试。");
+    throw e;
+  } finally {
+    clearInterval(timer);
+  }
+}
 $("#stop").onclick = () => controller?.abort();
 $("#translate").onclick = async () => {
+  if (busy) return;
   const account = sessionScope.signal;
   if (!requireLogin()) return;
   if (!currentDoc) {
@@ -592,6 +626,7 @@ $("#translate").onclick = async () => {
     status(t(e.message));
     return;
   }
+  if (busy || account.aborted) return;
   if (!config.configured) {
     $("#settings").click();
     return;
@@ -620,19 +655,14 @@ $("#translate").onclick = async () => {
         !s.text.trim()
       )
         continue;
-      status(`正在翻译第 ${++done} / ${segments.length} 段…`);
       const version = currentDoc.activeParseId;
-      const result = await api(
+      const result = await waitForTranslation(
+        ++done,
+        segments.length,
         version
           ? "/v2/documents/" + currentDoc.id + "/translations"
           : "/documents/" + currentDoc.id + "/translate",
-        {
-          method: "POST",
-          signal: controller.signal,
-          body: version
-            ? translationRequest(version, s, language)
-            : { blockId: s.id },
-        },
+        version ? translationRequest(version, s, language) : { blockId: s.id },
       );
       if (version) {
         currentDoc.translations.push(result);
@@ -654,7 +684,7 @@ $("#translate").onclick = async () => {
     status(
       e.name === "AbortError"
         ? "已停止接收，已保存的译文保留。上游可能仍在执行或计费。"
-        : t(e.message) + " 已完成的译文已保留，可重试。",
+        : t(e.message) + " " + t("已保留完成的译文。再次点击翻译可重试。"),
     );
   } finally {
     if (!account.aborted) {
@@ -677,7 +707,9 @@ $("#export").onclick = () => {
 
 const sessionScope = accountSession(resetView);
 const { api } = sessionScope;
+const resetChecks = modelChecks(api);
 function resetView(next) {
+  resetChecks();
   detachReader();
   controller?.abort();
   controller = null;
@@ -1442,13 +1474,15 @@ async function openVersion(id) {
       setBusy(true);
       controller = new AbortController();
       try {
+        let done = 0;
         for (const range of ranges) {
           const s = segments.find((s) => s.id === range.segmentKey);
-          const result = await api(path + "/translations", {
-            method: "POST",
-            signal: controller.signal,
-            body: translationRequest(parse.id, s, language, range),
-          });
+          const result = await waitForTranslation(
+            ++done,
+            ranges.length,
+            path + "/translations",
+            translationRequest(parse.id, s, language, range),
+          );
           translations.push(result);
           displayTranslation(s, translations, parse.id, language);
           right

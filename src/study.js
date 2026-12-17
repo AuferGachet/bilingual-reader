@@ -297,6 +297,7 @@ export function studyPanel({
     element("strong", editor, (stored ? t("恢复草稿 · ") : "") + types[kind]);
     if (source) element("blockquote", editor, source.quoteSnapshot);
     const form = element("fieldset", editor);
+    let favorite;
     function changed() {
       value.operationId = crypto.randomUUID();
       protect(value);
@@ -347,13 +348,29 @@ export function studyPanel({
     if (kind === "note") {
       if (action === "save") {
         input("title", "标题（选填）");
-        markdownTools(input("body", "Markdown 正文", "textarea"));
-        input("favorite", "收藏", "checkbox");
-        links("tags", data.tags);
+        const mode = element("div", form);
+        mode.className = "editor-mode control-row";
+        mode.setAttribute("role", "group");
+        mode.setAttribute("aria-label", t("正文模式"));
+        const body = input("body", "Markdown 正文", "textarea");
+        markdownTools(body);
         const preview = element("div", form);
-        button(form, "预览", () => {
-          preview.innerHTML = markdown(value.body || "");
-        });
+        preview.className = "note-preview";
+        preview.dataset.private = "";
+        preview.tabIndex = 0;
+        const edit = button(mode, "编辑", () => toggle(false));
+        const view = button(mode, "预览", () => toggle(true));
+        function toggle(show) {
+          edit.setAttribute("aria-pressed", String(!show));
+          view.setAttribute("aria-pressed", String(show));
+          body.parentElement.hidden = show;
+          preview.hidden = !show;
+          if (show) preview.innerHTML = markdown(body.value);
+          else preview.replaceChildren();
+        }
+        toggle(false);
+        favorite = input("favorite", "收藏", "checkbox").parentElement;
+        links("tags", data.tags);
       }
       if (source || action === "reference" || value.referenceId)
         input("reflection", "摘录思考", "textarea");
@@ -429,7 +446,14 @@ export function studyPanel({
       }
     }
     const actions = element("div", form);
-    actions.className = "edit-actions";
+    actions.className = "edit-actions control-row";
+    if (favorite) actions.append(favorite);
+    button(actions, "关闭", () => {
+      if (canLeave()) {
+        close();
+        render();
+      }
+    }).className = "text-action";
     button(actions, "保存", async () => {
       form.disabled = true;
       try {
@@ -437,7 +461,7 @@ export function studyPanel({
       } finally {
         form.disabled = false;
       }
-    });
+    }).className = "primary";
     if (value.id && kind === "note" && action === "save")
       button(form, "另存为新笔记", () => {
         if (confirm(t("仅另存正文、标题和标签，原笔记与引用保持不变？")))
@@ -449,12 +473,6 @@ export function studyPanel({
             }),
           );
       });
-    button(actions, "关闭", () => {
-      if (canLeave()) {
-        close();
-        render();
-      }
-    });
     form.append(actions);
     if (stored) {
       const row = data[kinds[kind]]?.find((x) => x.id === payload.id);
