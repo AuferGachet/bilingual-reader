@@ -217,11 +217,14 @@ function captureSelection() {
       quote: selection.toString().slice(0, 6000),
     };
     $("#selection-hint").textContent = "已选中原文行／文字 · 对应中文短句联动";
-    document.dispatchEvent(new Event("rrc-selected"));
+    return range;
   }
 }
-left.addEventListener("mouseup", captureSelection);
-left.addEventListener("touchend", () => setTimeout(captureSelection, 80));
+function legacySelection() {
+  if (!study) captureSelection();
+}
+left.addEventListener("mouseup", legacySelection);
+left.addEventListener("touchend", () => setTimeout(legacySelection, 80));
 for (const pane of [left, right]) {
   pane.addEventListener("click", async (e) => {
     if (!getSelection()?.isCollapsed) return;
@@ -1638,6 +1641,12 @@ async function openVersion(id, uploaded) {
     parse,
     signal,
     reader,
+    capture: captureSelection,
+    clearSelection() {
+      preciseSelection = [];
+      quoteDraft = null;
+      highlight([]);
+    },
     selection: () => selectedAnchor(parse, preciseSelection, left),
   });
   if (!signal.aborted) document.dispatchEvent(new Event("rrc-ready"));

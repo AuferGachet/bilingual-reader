@@ -1,6 +1,15 @@
 // Translate interface labels only. Never walk the document, Markdown, note bodies or private names.
 const words = Object.fromEntries(
-  `正在下载原件…|Downloading original…
+  `选区操作|Selection actions
+下划线|Underline
+写想法|Write note
+翻译|Translate
+更多|More
+批注已保存|Annotation saved
+批注已保存，请刷新列表|Annotation saved. Refresh the list.
+批注已保存，当前显示设置已隐藏该标记|Annotation saved. Hidden by current filters.
+正在保存，请稍后重试|Saving. Try again shortly.
+正在下载原件…|Downloading original…
 正在绘制阅读页…|Rendering reading page…
 页面加载失败，请重新打开文档。|Page failed to load. Reopen the document.
 测试连通性|Test connection
