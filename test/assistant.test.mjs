@@ -654,3 +654,41 @@ test("adopted note and relation retain exact evidence and live source status ind
   );
   await assert.rejects(call("provenance", refs[1]), { status: 404 });
 });
+
+test("browser assistant binds authorization to owner, task and materials without server dispatch", async (t) => {
+  const { prepare, calls, call, a, save, n } = setup(t);
+  const begin = async () => ({
+    taskId: (await prepare({ browserModel: "fixture" })).taskId,
+    confirm: true,
+    browser: true,
+  });
+  const x = await begin();
+  await assert.rejects(call("browser-result", { ...x, ...reply }), {
+    status: 409,
+  });
+  await assert.rejects(call("run", { ...x, browser: false }), { status: 409 });
+  await assert.rejects(call("run", { ...x, confirm: false }), { status: 400 });
+  assert.equal((await call("run", x)).browser, true);
+  await assert.rejects(call("browser-result", { ...x, ...reply }, bob), {
+    status: 404,
+  });
+  const result = await call("browser-result", { ...x, ...reply });
+  assert.equal(result.answer, "answer");
+  assert.equal(result.citations.length, 1);
+  await assert.rejects(call("browser-result", { ...x, ...reply }), {
+    status: 409,
+  });
+  const y = await begin();
+  await call("run", y);
+  await call("cancel", y);
+  await assert.rejects(call("browser-result", { ...y, ...reply }), {
+    status: 409,
+  });
+  const z = await begin();
+  await call("run", z);
+  save(a, "changed", { id: n.id, revision: 1 });
+  await assert.rejects(call("browser-result", { ...z, ...reply }), {
+    status: 409,
+  });
+  assert.equal(calls.length, 0);
+});

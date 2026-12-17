@@ -1,6 +1,20 @@
 // Translate interface labels only. Never walk the document, Markdown, note bodies or private names.
 const words = Object.fromEntries(
-  `已停止加载，可从文档库重新选择。|Loading stopped. Choose another document from the library.
+  `调用方式|Connection
+服务器调用|Server
+浏览器直连 OpenAI|Direct from browser to OpenAI
+浏览器直连|Browser direct
+已保存个人配置|Saved configuration
+请重新输入本页直连密钥|Re-enter the key for this page
+请输入本页专用密钥|Enter a key for this page
+本页已启用直连|Direct mode enabled for this page
+仅在本页启用|Enable for this page
+关闭直连|Turn off direct mode
+直连已关闭，已切回服务器模式。|Direct mode off. Switched to server mode.
+直连配置已变化，请重新确认。|Direct settings changed. Confirm again.
+浏览器无法直连 OpenAI，请检查网络或跨域限制。|Cannot reach OpenAI directly. Check your connection or CORS restrictions.
+直连密钥仅在本页内存使用，刷新后需重新输入。页面脚本或扩展可能读取密钥，建议使用受限密钥。所选内容直发模型，结果返回本站。原服务器配置保留。|The key stays in page memory until reload. Scripts and extensions may read it. Use a restricted key. Selected content goes directly to OpenAI. Translations and analysis return to RRC. Your stored server key remains separate.
+已停止加载，可从文档库重新选择。|Loading stopped. Choose another document from the library.
 选区操作|Selection actions
 下划线|Underline
 写想法|Write note

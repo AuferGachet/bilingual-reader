@@ -1248,3 +1248,20 @@ html[data-starting] body::before {
     gap: 3px;
   }
 }
+.rrc #api-mode {
+  display: block;
+  width: 100%;
+  margin-top: 5px;
+}
+.rrc #api-form :is(#browser-hint, #probe-confirm p) {
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.rrc #probe-confirm {
+  border-top: 1px solid var(--rule);
+  padding: 6px 0;
+}
+.rrc #probe-confirm button + button {
+  margin-left: 8px;
+}

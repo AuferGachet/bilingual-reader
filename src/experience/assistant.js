@@ -1,3 +1,4 @@
+import { directInfo, browserCompletion } from "../browser-model.js";
 import { t } from "./locale.js";
 import { adoptionJournal } from "./adoption.js";
 import { modes } from "./ai-presets.js";
@@ -60,6 +61,7 @@ export function assistant({ owner, api, signal, refresh, go }) {
     status.setAttribute("role", "status");
     let generation = 0,
       running,
+      localRun,
       dirty = false,
       cat,
       previous,
@@ -93,6 +95,7 @@ export function assistant({ owner, api, signal, refresh, go }) {
       return b;
     }
     function release() {
+      localRun?.abort();
       for (const taskId of tasks) call("discard", { taskId }).catch(() => {});
       tasks.clear();
     }
@@ -489,7 +492,13 @@ export function assistant({ owner, api, signal, refresh, go }) {
     }
     async function prepare(payload) {
       const g = generation;
-      const preview = await call("prepare", payload);
+      const direct = directInfo();
+      if (direct && !direct.configured)
+        throw Error(t("请重新输入本页直连密钥"));
+      const preview = await call(
+        "prepare",
+        direct ? { ...payload, browserModel: direct.model } : payload,
+      );
       if (!active() || g !== generation) {
         if (!signal.aborted)
           call("discard", { taskId: preview.taskId }).catch(() => {});
@@ -500,7 +509,8 @@ export function assistant({ owner, api, signal, refresh, go }) {
       el(
         main,
         "strong",
-        preview.model.model +
+        (preview.browser ? t("浏览器直连") + " · " : "") +
+          preview.model.model +
           " · " +
           preview.model.baseUrl +
           "/chat/completions",
@@ -547,12 +557,17 @@ export function assistant({ owner, api, signal, refresh, go }) {
       });
       button(main, t("确认发送"), () => run(preview, payload), true);
     }
-    async function run({ taskId }, payload) {
+    async function run({ taskId, browser, messages, model }, payload) {
+      const local = directInfo();
+      if (!!local !== !!browser || (local && local.model !== model.model))
+        throw Error(t("直连配置已变化，请重新确认。"));
+      localRun = new AbortController();
       view(t("请求中"));
       running = taskId;
       const g = generation;
       const stop = button(main, t("停止接收"), async () => {
         status.textContent = t("取消请求中 · 上游仍可能执行或计费");
+        localRun?.abort();
         await call("cancel", { taskId });
       });
       const timer = setInterval(async () => {
@@ -563,7 +578,29 @@ export function assistant({ owner, api, signal, refresh, go }) {
         } catch {}
       }, 2000);
       try {
-        const r = await call("run", { taskId, confirm: true });
+        let r = await call("run", { taskId, confirm: true, browser });
+        if (browser) {
+          if (!r.browser || !active())
+            throw Error(t("直连配置已变化，请重新确认。"));
+          const abort = AbortSignal.any([signal, localRun.signal]);
+          try {
+            const result = await browserCompletion(
+              model.model,
+              messages,
+              abort,
+            );
+            abort.throwIfAborted();
+            r = await call("browser-result", {
+              taskId,
+              confirm: true,
+              browser: true,
+              ...result,
+            });
+          } catch (e) {
+            if (active()) await call("cancel", { taskId }).catch(() => {});
+            throw e;
+          }
+        }
         if (!active() || g !== generation) return;
         if (payload.mode === "test") {
           compose();
@@ -583,7 +620,7 @@ export function assistant({ owner, api, signal, refresh, go }) {
         el(
           main,
           "p",
-          state === "cancelled"
+          state === "cancelled" && (!browser || localRun?.signal.aborted)
             ? t("已取消本地接收，上游仍可能执行或计费。")
             : t(e.message) + t(" · 上游可能已计费"),
         );
@@ -599,6 +636,7 @@ export function assistant({ owner, api, signal, refresh, go }) {
         );
       } finally {
         clearInterval(timer);
+        localRun = null;
         running = null;
         stop.remove();
       }

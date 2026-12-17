@@ -656,3 +656,37 @@ test("trash and restore fence in-flight refreshes without losing saved translati
   await assert.rejects(stale, { status: 409 });
   assert.equal(a.translations(id)[0].translation, fresh.translation);
 });
+
+test("direct translation requires the original task, respects generations, selection and alignment", async (t) => {
+  const { a, b } = fixture(t);
+  const { id } = a.upload(await upload("First. Second."));
+  const p = a.version(id),
+    s = p.segments[0];
+  const start = (r) => ({
+    ...translationRequest(p.id, s, "zh-CN", r),
+    browser: true,
+    refresh: true,
+  });
+  const finish = (v, ...translations) =>
+    a.translate(id, { ...v, browserResult: JSON.stringify({ translations }) });
+  const earlier = start(),
+    next = start();
+  await assert.rejects(finish(next, "missing"), { status: 409 });
+  assert.ok((await a.translate(id, earlier)).browser);
+  const plan = await a.translate(id, next);
+  assert.equal(plan.messages.length, 2);
+  await assert.rejects(b.translate(id, next));
+  await assert.rejects(finish(earlier, "旧", "结果"), { status: 409 });
+  await assert.rejects(finish(next, "不完整"), { status: 502 });
+  const full = await finish(next, "第一句。", "第二句。");
+  assert.deepEqual(await finish(next, "第一句。", "第二句。"), full);
+  const part = start(range(s, 7, 14));
+  const preview = await a.translate(id, part);
+  assert.doesNotMatch(preview.messages[1].content, /First/);
+  assert.equal((await finish(part, "二")).alignment[0].sourceStart, 7);
+  assert.equal(a.translations(id).length, 2);
+  const stale = start();
+  await a.translate(id, stale);
+  publish(a, id, p, await upload("First. Second."));
+  await assert.rejects(finish(stale, "旧", "结果"), { status: 409 });
+});
