@@ -852,8 +852,9 @@ export function studyPanel({
     () => analyze({ page: "frames" }),
     { signal },
   );
-  refresh().catch(warn);
+  const ready = refresh().catch(warn);
   return {
+    ready,
     analyze,
     recent: () => data.notes.slice(0, 3),
     enter: space.enter,

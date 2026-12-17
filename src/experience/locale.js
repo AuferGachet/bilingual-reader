@@ -1,6 +1,9 @@
 // Translate interface labels only. Never walk the document, Markdown, note bodies or private names.
 const words = Object.fromEntries(
-  `测试连通性|Test connection
+  `正在下载原件…|Downloading original…
+正在绘制阅读页…|Rendering reading page…
+页面加载失败，请重新打开文档。|Page failed to load. Reopen the document.
+测试连通性|Test connection
 测试多模态|Test vision
 取消测试|Cancel test
 正文模式|Editor mode

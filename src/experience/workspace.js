@@ -6,6 +6,8 @@ export function workspace({
   safety,
   showLibrary,
   fitPDF,
+  resumeDocument,
+  resumeTitle,
   status,
 }) {
   const root = document.documentElement,
@@ -41,6 +43,7 @@ export function workspace({
   brand.textContent = "rrc.";
   const desk = el("section", body, null, "desk");
   desk.hidden = true;
+  let pendingTitle;
   function showDesk() {
     study.hide();
     desk.hidden = false;
@@ -50,12 +53,17 @@ export function workspace({
     el("h1", desk, "Read. Reflect. Connect.");
     const resume = el("article", desk);
     el("small", resume, t("继续阅读"));
-    el("h2", resume, $("#title").textContent);
+    const name = el("h2", resume, $("#title").textContent);
+    if (!name.textContent)
+      (pendingTitle ??= resumeTitle().finally(() => {
+        pendingTitle = null;
+      }))
+        .then((title) => {
+          if (!signal.aborted && name.isConnected) name.textContent = title;
+        })
+        .catch(() => {});
     btn(resume, t("打开工作台") + "   ↗", read);
-    btn(resume, t("我的文档库"), () => {
-      read();
-      showLibrary();
-    });
+    btn(resume, t("我的文档库"), () => showLibrary());
     const recent = el("article", desk);
     el("small", recent, t("最近笔记"));
     for (const n of study.recent())
@@ -65,7 +73,7 @@ export function workspace({
           n.body.slice(0, 70) ||
           n.references[0]?.anchor.quoteSnapshot.slice(0, 70),
         () => {
-          read();
+          dismiss();
           study.enter("library", n.id);
         },
         "private-title",
@@ -73,16 +81,20 @@ export function workspace({
     btn(recent, t("随手记") + "   ＋", quick);
   }
   function read() {
+    dismiss();
+    return resumeDocument();
+  }
+  function dismiss() {
     desk.hidden = true;
     $("main").inert = false;
     study.hide();
   }
   function enter(mode) {
-    read();
+    dismiss();
     return study.enter(mode);
   }
   function quick() {
-    read();
+    dismiss();
     return study.quick();
   }
   brand.onclick = (e) => {
@@ -221,18 +233,19 @@ export function workspace({
   header.addEventListener(
     "click",
     (e) => {
-      if (e.target.closest("#library-open,.notes-trigger")) {
+      if (e.target.closest(".notes-trigger")) {
         $("main").inert = false;
         desk.hidden = true;
       }
     },
     { signal },
   );
-  $("#file").addEventListener("change", read, { signal });
+  document.addEventListener("rrc-open-document", dismiss, { signal });
+  $("#file").addEventListener("change", dismiss, { signal });
   document.addEventListener(
     "rrc-show-library",
     () => {
-      read();
+      dismiss();
       showLibrary();
     },
     { signal },
@@ -252,22 +265,14 @@ export function workspace({
   viewport?.addEventListener("resize", height, { signal });
   viewport?.addEventListener("scroll", height, { signal });
   height();
-  let first = true;
+  zoom.hidden = true;
   document.addEventListener(
     "rrc-ready",
     () => {
-      if (!first) desk.hidden = true;
+      desk.hidden = true;
+      $("main").inert = false;
       zoom.hidden = !$("#original").classList.contains("pdf");
       layout();
-      if (first) {
-        first = false;
-        const home = safety.home ?? "auto";
-        if (home === "auto" ? mobile.matches : home === "review")
-          enter("review").catch((e) => status(e.message));
-        else if (["auto", "desk"].includes(home)) showDesk();
-        else if (["library", "graph"].includes(home))
-          enter(home).catch((e) => status(e.message));
-      }
     },
     { signal },
   );
@@ -291,4 +296,20 @@ export function workspace({
     },
     { once: true },
   );
+  return async function start() {
+    const home = safety.home ?? "auto";
+    if (["last", "example"].includes(home)) {
+      document.documentElement.removeAttribute("data-starting");
+      return read();
+    }
+    await safety.ready;
+    if (signal.aborted) return;
+    if (home === "auto" ? mobile.matches : home === "review")
+      return enter("review");
+    if (["library", "graph"].includes(home)) return enter(home);
+    showDesk();
+    study.ready.then(() => {
+      if (!signal.aborted && !desk.hidden) showDesk();
+    });
+  };
 }

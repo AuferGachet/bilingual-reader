@@ -86,6 +86,7 @@ export function studyLayer({ left, parse, signal }) {
     cancelAnimationFrame(frame);
     frame = requestAnimationFrame(draw);
   }
+  left.addEventListener("pdf-rendered", schedule, { signal });
   const observer = new ResizeObserver(schedule);
   observer.observe(left);
   for (const page of left.querySelectorAll(".pdf-page")) observer.observe(page);

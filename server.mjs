@@ -1,6 +1,7 @@
 import { assistantService } from "./server/assistant.js";
 import { readerRoute, readerError } from "./server/routes/reader.js";
 import http from "node:http";
+import { gzip } from "node:zlib";
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -70,11 +71,35 @@ export function createServer(options = {}) {
   }
   return http.createServer(async (req, res) => {
     const json = (status, data) => {
-      res.writeHead(status, {
+      const payload = JSON.stringify(data);
+      const headers = {
         "Content-Type": "application/json; charset=utf-8",
         "Cache-Control": "no-store",
-      });
-      res.end(JSON.stringify(data));
+      };
+      // Compress large immutable text maps, never credentials or arbitrary echoes.
+      if (
+        status === 200 &&
+        req.method === "GET" &&
+        /^\/reader\/api\/v2\/documents\/[^/?]+$/.test(req.url) &&
+        payload.length >= 16384
+      ) {
+        headers.Vary = "Accept-Encoding";
+        if (
+          req.headers["accept-encoding"]
+            ?.split(",")
+            .some((v) => v.trim().toLowerCase() === "gzip")
+        ) {
+          gzip(payload, { level: 3 }, (error, bytes) => {
+            if (res.destroyed) return;
+            if (!error) headers["Content-Encoding"] = "gzip";
+            res.writeHead(status, headers);
+            res.end(error ? payload : bytes);
+          });
+          return;
+        }
+      }
+      res.writeHead(status, headers);
+      res.end(payload);
     };
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Referrer-Policy", "no-referrer");

@@ -31,6 +31,26 @@ export function accountSession(clear, send = fetch) {
         { status: 401 },
       );
     }
+    if (response.ok && typeof file === "function" && response.body?.getReader) {
+      const reader = response.body.getReader(),
+        chunks = [];
+      let received = 0;
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          signal.throwIfAborted();
+          if (done) break;
+          chunks.push(value);
+          received += value.byteLength;
+          file(received);
+        }
+        return new Blob(chunks, {
+          type: response.headers.get("Content-Type") || "",
+        });
+      } finally {
+        reader.releaseLock();
+      }
+    }
     const value = await (file && response.ok
       ? response.blob()
       : response.json().catch(() => {
