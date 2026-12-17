@@ -1,3 +1,4 @@
+import { translationFlow } from "./translation-flow.js";
 import {
   OPENAI,
   resetDirect,
@@ -99,7 +100,7 @@ function block(segment, translation = false) {
     content.className = "content";
     if (segment.sourceHash && segment.translation) {
       content.style.whiteSpace = "pre-wrap";
-      content.textContent = segment.translation;
+      content.textContent = translationFlow(segment, segment.translation);
     } else if (segment.translation)
       content.innerHTML = safe(marked.parse(segment.translation));
     else {
@@ -113,7 +114,10 @@ function block(segment, translation = false) {
       const detail = document.createElement("details"),
         summary = document.createElement("summary");
       summary.textContent = t("选区译文") + " · " + range.range.exact;
-      detail.append(summary, document.createTextNode(range.translation));
+      detail.append(
+        summary,
+        document.createTextNode(translationFlow(segment, range.translation)),
+      );
       e.append(detail);
     }
   } else if (segment.sourceHash) {
