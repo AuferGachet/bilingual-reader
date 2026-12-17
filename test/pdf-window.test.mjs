@@ -157,3 +157,36 @@ test("original progress counts decoded bytes and stops reporting on account rese
   );
   assert.deepEqual(late, [3]);
 });
+
+test("a cancelled PDF must not populate the cache or invalidate the next TXT request", async () => {
+  const cache = originalCache(),
+    pending = new AbortController();
+  const account = new AbortController();
+  let release;
+  const delayed = new Promise((resolve) => {
+    release = resolve;
+  });
+  const metadata = doc("old", "pdf");
+  const previous = cache.read(metadata, () => delayed, hash, pending.signal);
+  pending.abort();
+  const current = await cache.read(
+    doc("new", "text"),
+    () => new Blob(["text"]),
+    hash,
+    account.signal,
+  );
+  assert.equal(await current.text(), "text");
+  release(new Blob(["pdf"]));
+  await assert.rejects(previous, { name: "AbortError" });
+  await assert.rejects(
+    cache.read(
+      metadata,
+      () => {
+        throw Error("cache miss");
+      },
+      hash,
+      account.signal,
+    ),
+    /cache miss/,
+  );
+});
