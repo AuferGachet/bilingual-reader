@@ -1,6 +1,13 @@
 // Translate interface labels only. Never walk the document, Markdown, note bodies or private names.
 const words = Object.fromEntries(
-  `图内文字|Figure labels
+  `开启滑词翻译|Enable instant translation
+关闭滑词翻译|Turn off instant translation
+对应句译文|Sentence translation
+正在查词…|Translating…
+选区过长，请使用翻译选区|For longer passages use Translate selection
+模型配置已变更，请重新开启滑词翻译|Model changed. Enable instant translation again.
+开启本篇滑词翻译？每次选中最多 500 个字符的原文，将自动发送所选文字至以下模型，可能计费。关闭文档后失效。|Enable instant translation for this document session? Each selection of up to 500 characters will be sent to the following model and may incur charges.
+图内文字|Figure labels
 全文翻译默认跳过|Skipped by default
 全文翻译时包含这组文字|Include these labels in full translation
 跳过图内文字|Figure labels skipped

@@ -1,3 +1,4 @@
+import { quickTranslation, lookupMessages } from "./quick-translation.js";
 import { figureLabels, translationQueue } from "./pdf-figures.js";
 import { translationFlow } from "./translation-flow.js";
 import {
@@ -257,7 +258,13 @@ function captureSelection() {
   const range = selection.getRangeAt(0);
   if (!left.contains(range.commonAncestorContainer)) return;
   preciseSelection = [];
+  const visible = new Set(
+    [...left.querySelectorAll("[data-block]")]
+      .filter((el) => range.intersectsNode(el))
+      .map((el) => el.dataset.block),
+  );
   for (const seg of segments) {
+    if (!visible.has(seg.id)) continue;
     const offsets = selectedOffsets(flatText(left, seg.id), range);
     if (offsets) preciseSelection.push({ id: seg.id, ...offsets });
   }
@@ -1833,6 +1840,51 @@ async function openVersion(id, uploaded, request = new AbortController()) {
     };
     view.observe();
   }
+  const lookup = quickTranslation({
+    async settings(signal) {
+      const saved = await api("/config", { signal });
+      const cfg = directInfo() ?? saved;
+      if (!cfg.configured) {
+        $("#settings").click();
+        return;
+      }
+      return cfg;
+    },
+    authorize(cfg) {
+      return confirm(
+        t(
+          "开启本篇滑词翻译？每次选中最多 500 个字符的原文，将自动发送所选文字至以下模型，可能计费。关闭文档后失效。",
+        ) +
+          "\n" +
+          cfg.baseUrl +
+          " · " +
+          cfg.model,
+      );
+    },
+    async send(cfg, text, language, signal) {
+      const { model, baseUrl } = cfg;
+      if (cfg.browser) {
+        await api("/config", { signal });
+        const reply = await browserCompletion(
+          model,
+          lookupMessages(text, language),
+          signal,
+        );
+        if (reply.partial) throw Error(t("模型响应无效，请重试。"));
+        return reply.content.trim();
+      }
+      return (
+        await api("/lookup", {
+          method: "POST",
+          signal,
+          body: { text, language, model, baseUrl, confirm: true },
+        })
+      ).translation;
+    },
+  });
+  $("#config").addEventListener("close", lookup.disable, { signal });
+  window.addEventListener("pagehide", lookup.disable, { signal });
+  signal.addEventListener("abort", lookup.disable, { once: true });
   await study.attach({
     id,
     left,
@@ -1840,6 +1892,40 @@ async function openVersion(id, uploaded, request = new AbortController()) {
     signal,
     reader,
     capture: captureSelection,
+    lookup,
+    preview(text) {
+      const parts = [];
+      for (const { id, start, end } of preciseSelection) {
+        const s = segments.find((s) => s.id === id);
+        if (!s?.translation) continue;
+        const exact = s.otherRanges?.find(
+          (r) =>
+            r.range.exact === text &&
+            r.range.start === start &&
+            r.range.end === end,
+        );
+        if (exact && preciseSelection.length === 1)
+          return { exact: exact.translation, language };
+        const units = mappedRanges(
+          left,
+          id,
+          s.text,
+          s.alignment ?? [],
+          start,
+          end,
+        );
+        for (const u of units) {
+          const part = s.translation.slice(u.targetStart, u.targetEnd);
+          if (
+            preciseSelection.length === 1 &&
+            s.text.slice(u.sourceStart, u.sourceEnd).trim() === text
+          )
+            return { exact: part, language };
+          parts.push(part);
+        }
+      }
+      return { context: parts.join(" ").slice(0, 400), language };
+    },
     clearSelection() {
       preciseSelection = [];
       quoteDraft = null;

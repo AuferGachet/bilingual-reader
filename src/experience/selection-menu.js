@@ -1,3 +1,4 @@
+import { lookupLimit } from "../quick-translation.js";
 import { t } from "./locale.js";
 
 export function menuPosition(rect, size, viewport) {
@@ -20,6 +21,8 @@ export function selectionMenu({
   left,
   signal,
   capture,
+  lookup,
+  preview,
   clearSelection,
   source,
   defaults,
@@ -35,7 +38,63 @@ export function selectionMenu({
   const row = document.createElement("div"),
     message = document.createElement("div");
   message.setAttribute("role", "status");
-  box.append(row, message);
+  const panel = document.createElement("section"),
+    toggle = document.createElement("button"),
+    translation = document.createElement("div");
+  panel.className = "lookup-panel";
+  translation.setAttribute("aria-live", "polite");
+  toggle.type = "button";
+  panel.append(translation, toggle);
+  row.className = "selection-actions";
+  box.append(panel, row, message);
+  let task, delay;
+  function cancel() {
+    clearTimeout(delay);
+    task?.abort();
+  }
+  function showLookup() {
+    cancel();
+    task = new AbortController();
+    const active = task.signal;
+    const text = getSelection().toString().trim();
+    const { exact, context, language } = preview(text);
+    const eligible = text.length > 0 && text.length <= lookupLimit;
+    const local = exact || (context ? t("对应句译文") + " · " + context : "");
+    function display(value) {
+      if (active.aborted) return;
+      translation.textContent = value;
+      toggle.textContent = t(lookup.enabled ? "关闭滑词翻译" : "开启滑词翻译");
+      toggle.hidden = !eligible && !lookup.enabled;
+      toggle.disabled = false;
+      panel.hidden = !value && toggle.hidden;
+      place();
+    }
+    display(local || (!eligible ? t("选区过长，请使用翻译选区") : ""));
+    const error = (e) => {
+      if (!active.aborted) display(t(e.message));
+    };
+    toggle.onclick = async () => {
+      if (active.aborted) return;
+      toggle.disabled = true;
+      try {
+        if (lookup.enabled) lookup.disable();
+        else await lookup.enable(active);
+        if (!active.aborted) showLookup();
+      } catch (e) {
+        error(e);
+      }
+    };
+    if (!lookup.enabled || !eligible || exact) return;
+    delay = setTimeout(async () => {
+      display(local || t("正在查词…"));
+      try {
+        const result = await lookup.read(text, language, active);
+        if (result) display(result);
+      } catch (e) {
+        error(e);
+      }
+    }, 250);
+  }
   document.body.append(box);
   let timer,
     range,
@@ -44,6 +103,7 @@ export function selectionMenu({
     saving = false,
     attempt;
   function hide() {
+    cancel();
     clearTimeout(timer);
     box.hidden = true;
     range = anchor = attempt = null;
@@ -152,7 +212,7 @@ export function selectionMenu({
     picker.value = defaults.color;
     picker.oninput();
     box.hidden = false;
-    place();
+    showLookup();
   }
   function schedule() {
     clearTimeout(timer);
@@ -164,6 +224,7 @@ export function selectionMenu({
       !left.contains(selection.getRangeAt(0).commonAncestorContainer)
     )
       return hide();
+    cancel();
     timer = setTimeout(show, 90);
   }
   box.addEventListener("mousedown", (e) => {
